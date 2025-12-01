@@ -1,0 +1,271 @@
+const API_BASE = '/api';
+
+interface ApiOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown;
+}
+
+class ApiClient {
+  private token: string | null = null;
+
+  setToken(token: string | null) {
+    this.token = token;
+    if (token) {
+      localStorage.setItem('auth_token', token);
+    } else {
+      localStorage.removeItem('auth_token');
+    }
+  }
+
+  getToken(): string | null {
+    if (!this.token) {
+      this.token = localStorage.getItem('auth_token');
+    }
+    return this.token;
+  }
+
+  async request<T>(endpoint: string, options: ApiOptions = {}): Promise<T> {
+    const { method = 'GET', body } = options;
+    
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    
+    const token = this.getToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ error: 'Request failed' }));
+      throw new Error(error.error || 'Request failed');
+    }
+
+    return response.json();
+  }
+
+  async login(email: string, password: string) {
+    const result = await this.request<{ 
+      token: string; 
+      user: { id: string; email: string; name: string; role: string };
+      account: { id: string; name: string } | null;
+      workspaces: { id: string; name: string }[];
+    }>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    });
+    this.setToken(result.token);
+    return result;
+  }
+
+  async register(email: string, password: string, name: string) {
+    const result = await this.request<{ 
+      token: string; 
+      user: { id: string; email: string; name: string; role: string };
+      account: { id: string; name: string };
+      workspace: { id: string; name: string };
+    }>('/auth/register', {
+      method: 'POST',
+      body: { email, password, name },
+    });
+    this.setToken(result.token);
+    return result;
+  }
+
+  async getMe() {
+    return this.request<{ 
+      user: { id: string; email: string; name: string; role: string };
+      account: { id: string; name: string } | null;
+      workspaces: { id: string; name: string }[];
+    }>('/auth/me');
+  }
+
+  logout() {
+    this.setToken(null);
+  }
+
+  async getContacts(workspaceId: string) {
+    return this.request<Contact[]>(`/workspaces/${workspaceId}/contacts`);
+  }
+
+  async createContact(workspaceId: string, data: { name: string; email?: string; phone?: string }) {
+    return this.request<Contact>(`/workspaces/${workspaceId}/contacts`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async getConversations(workspaceId: string) {
+    return this.request<Conversation[]>(`/workspaces/${workspaceId}/conversations`);
+  }
+
+  async getMessages(conversationId: string) {
+    return this.request<Message[]>(`/conversations/${conversationId}/messages`);
+  }
+
+  async sendMessage(conversationId: string, content: string) {
+    return this.request<Message>(`/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: { content, senderType: 'agent' },
+    });
+  }
+
+  async getTasks(workspaceId: string) {
+    return this.request<Task[]>(`/workspaces/${workspaceId}/tasks`);
+  }
+
+  async createTask(workspaceId: string, data: { title: string; description?: string; priority?: string; dueDate?: string }) {
+    return this.request<Task>(`/workspaces/${workspaceId}/tasks`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateTask(taskId: string, data: { status?: string; title?: string }) {
+    return this.request<Task>(`/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async getForms(workspaceId: string) {
+    return this.request<Form[]>(`/workspaces/${workspaceId}/forms`);
+  }
+
+  async createForm(workspaceId: string, data: { name: string; schema?: unknown }) {
+    return this.request<Form>(`/workspaces/${workspaceId}/forms`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async getWorkflows(workspaceId: string) {
+    return this.request<Workflow[]>(`/workspaces/${workspaceId}/workflows`);
+  }
+
+  async createWorkflow(workspaceId: string, data: { name: string; definition?: unknown }) {
+    return this.request<Workflow>(`/workspaces/${workspaceId}/workflows`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async getKnowledgeSources(workspaceId: string) {
+    return this.request<KnowledgeSource[]>(`/workspaces/${workspaceId}/knowledge-sources`);
+  }
+
+  async getCampaigns(workspaceId: string) {
+    return this.request<Campaign[]>(`/workspaces/${workspaceId}/campaigns`);
+  }
+
+  async getContactLists(workspaceId: string) {
+    return this.request<ContactList[]>(`/workspaces/${workspaceId}/lists`);
+  }
+}
+
+export interface Contact {
+  id: string;
+  workspaceId: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  sentimentScore: number | null;
+  customFields: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface Conversation {
+  id: string;
+  contactId: string;
+  workspaceId: string;
+  status: string;
+  subject: string | null;
+  channel: string | null;
+  unreadCount: number;
+  assignedUserId: string | null;
+  lastMessageAt: string | null;
+  createdAt: string;
+}
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  senderType: string | null;
+  senderId: string | null;
+  content: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface Task {
+  id: string;
+  workspaceId: string;
+  title: string;
+  description: string | null;
+  status: string;
+  priority: string;
+  dueDate: string | null;
+  assigneeId: string | null;
+  linkedConversationId: string | null;
+  createdAt: string;
+}
+
+export interface Form {
+  id: string;
+  workspaceId: string;
+  name: string;
+  status: string;
+  schema: unknown;
+  settings: unknown;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Workflow {
+  id: string;
+  workspaceId: string;
+  name: string;
+  status: string;
+  description: string | null;
+  definition: unknown;
+  triggerConfig: unknown;
+  lastRun: string | null;
+  createdAt: string;
+}
+
+export interface KnowledgeSource {
+  id: string;
+  workspaceId: string;
+  type: string;
+  name: string;
+  detail: string | null;
+  status: string;
+  lastIndexed: string | null;
+  createdAt: string;
+}
+
+export interface Campaign {
+  id: string;
+  workspaceId: string;
+  name: string;
+  status: string;
+  audience: unknown;
+  channel: string | null;
+  createdAt: string;
+}
+
+export interface ContactList {
+  id: string;
+  workspaceId: string;
+  name: string;
+  description: string | null;
+  createdAt: string;
+}
+
+export const api = new ApiClient();
