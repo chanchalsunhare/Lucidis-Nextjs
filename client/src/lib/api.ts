@@ -101,12 +101,50 @@ class ApiClient {
     });
   }
 
-  async getConversations(workspaceId: string) {
-    return this.request<Conversation[]>(`/workspaces/${workspaceId}/conversations`);
+  async getConversations(workspaceId: string, filters?: { channel?: string; status?: string }) {
+    let query = '';
+    if (filters) {
+      const params = new URLSearchParams();
+      if (filters.channel) params.set('channel', filters.channel);
+      if (filters.status) params.set('status', filters.status);
+      query = params.toString() ? `?${params.toString()}` : '';
+    }
+    return this.request<Conversation[]>(`/workspaces/${workspaceId}/conversations${query}`);
+  }
+
+  async createConversation(workspaceId: string, data: { contactId?: string; channel?: string; subject?: string }) {
+    return this.request<Conversation>(`/workspaces/${workspaceId}/conversations`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateConversation(conversationId: string, data: { status?: string; assignedUserId?: string }) {
+    return this.request<Conversation>(`/conversations/${conversationId}`, {
+      method: 'PATCH',
+      body: data,
+    });
   }
 
   async getMessages(conversationId: string) {
     return this.request<Message[]>(`/conversations/${conversationId}/messages`);
+  }
+
+  async updateContact(contactId: string, data: Partial<Omit<Contact, 'id' | 'createdAt' | 'workspaceId'>>) {
+    return this.request<Contact>(`/contacts/${contactId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async deleteContact(contactId: string) {
+    return this.request<{ success: boolean }>(`/contacts/${contactId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async searchContacts(workspaceId: string, query: string) {
+    return this.request<Contact[]>(`/workspaces/${workspaceId}/contacts/search?q=${encodeURIComponent(query)}`);
   }
 
   async sendMessage(conversationId: string, content: string) {

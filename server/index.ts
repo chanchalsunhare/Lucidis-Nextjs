@@ -233,6 +233,9 @@ app.post("/api/workspaces/:workspaceId/contacts", authenticateToken, requireWork
       ...req.body,
       workspaceId
     }).returning();
+    
+    io.to(`workspace:${workspaceId}`).emit("contact_created", contact);
+    
     res.status(201).json(contact);
   } catch (error) {
     console.error("Create contact error:", error);
@@ -240,14 +243,169 @@ app.post("/api/workspaces/:workspaceId/contacts", authenticateToken, requireWork
   }
 });
 
+app.patch("/api/contacts/:contactId", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { contactId } = req.params;
+    const { name, email, phone, sentimentScore, customFields } = req.body;
+    
+    const [existingContact] = await db.select().from(contacts).where(eq(contacts.id, contactId)).limit(1);
+    if (!existingContact) {
+      return res.status(404).json({ error: "Contact not found" });
+    }
+    
+    const hasAccess = await verifyWorkspaceAccess(req.user!.id, existingContact.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    
+    const safeUpdates: Record<string, unknown> = {};
+    if (name !== undefined) safeUpdates.name = name;
+    if (email !== undefined) safeUpdates.email = email;
+    if (phone !== undefined) safeUpdates.phone = phone;
+    if (sentimentScore !== undefined) safeUpdates.sentimentScore = sentimentScore;
+    if (customFields !== undefined) safeUpdates.customFields = customFields;
+    
+    const [contact] = await db.update(contacts)
+      .set(safeUpdates)
+      .where(eq(contacts.id, contactId))
+      .returning();
+    
+    io.to(`workspace:${existingContact.workspaceId}`).emit("contact_updated", contact);
+    
+    res.json(contact);
+  } catch (error) {
+    console.error("Update contact error:", error);
+    res.status(500).json({ error: "Failed to update contact" });
+  }
+});
+
+app.delete("/api/contacts/:contactId", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { contactId } = req.params;
+    
+    const [existingContact] = await db.select().from(contacts).where(eq(contacts.id, contactId)).limit(1);
+    if (!existingContact) {
+      return res.status(404).json({ error: "Contact not found" });
+    }
+    
+    const hasAccess = await verifyWorkspaceAccess(req.user!.id, existingContact.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    
+    await db.delete(contacts).where(eq(contacts.id, contactId));
+    
+    io.to(`workspace:${existingContact.workspaceId}`).emit("contact_deleted", { id: contactId });
+    
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Delete contact error:", error);
+    res.status(500).json({ error: "Failed to delete contact" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/contacts/search", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { q } = req.query;
+    
+    const allContacts = await db.select().from(contacts).where(eq(contacts.workspaceId, workspaceId));
+    
+    if (!q) {
+      return res.json(allContacts);
+    }
+    
+    const searchTerm = String(q).toLowerCase();
+    const filtered = allContacts.filter(c => 
+      c.name?.toLowerCase().includes(searchTerm) ||
+      c.email?.toLowerCase().includes(searchTerm) ||
+      c.phone?.includes(searchTerm)
+    );
+    
+    res.json(filtered);
+  } catch (error) {
+    console.error("Search contacts error:", error);
+    res.status(500).json({ error: "Failed to search contacts" });
+  }
+});
+
 app.get("/api/workspaces/:workspaceId/conversations", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
   try {
     const { workspaceId } = req.params;
-    const result = await db.select().from(conversations).where(eq(conversations.workspaceId, workspaceId)).orderBy(desc(conversations.lastMessageAt));
-    res.json(result);
+    const { channel, status } = req.query;
+    
+    let query = db.select().from(conversations).where(eq(conversations.workspaceId, workspaceId));
+    
+    const result = await query.orderBy(desc(conversations.lastMessageAt));
+    
+    let filtered = result;
+    if (channel && channel !== 'all') {
+      filtered = filtered.filter(c => c.channel === channel);
+    }
+    if (status) {
+      filtered = filtered.filter(c => c.status === status);
+    }
+    
+    res.json(filtered);
   } catch (error) {
     console.error("Get conversations error:", error);
     res.status(500).json({ error: "Failed to fetch conversations" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/conversations", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { contactId, channel, subject } = req.body;
+    
+    const [conversation] = await db.insert(conversations).values({
+      workspaceId,
+      contactId,
+      channel: channel || "chat",
+      subject: subject || "New Conversation",
+      status: "open"
+    }).returning();
+    
+    io.to(`workspace:${workspaceId}`).emit("conversation_created", conversation);
+    
+    res.status(201).json(conversation);
+  } catch (error) {
+    console.error("Create conversation error:", error);
+    res.status(500).json({ error: "Failed to create conversation" });
+  }
+});
+
+app.patch("/api/conversations/:conversationId", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { conversationId } = req.params;
+    const { status, assignedUserId, subject } = req.body;
+    
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, conversationId)).limit(1);
+    if (!conv) {
+      return res.status(404).json({ error: "Conversation not found" });
+    }
+    
+    const hasAccess = await verifyWorkspaceAccess(req.user!.id, conv.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    
+    const safeUpdates: Record<string, unknown> = {};
+    if (status !== undefined) safeUpdates.status = status;
+    if (assignedUserId !== undefined) safeUpdates.assignedUserId = assignedUserId;
+    if (subject !== undefined) safeUpdates.subject = subject;
+    
+    const [updated] = await db.update(conversations)
+      .set(safeUpdates)
+      .where(eq(conversations.id, conversationId))
+      .returning();
+    
+    io.to(`workspace:${conv.workspaceId}`).emit("conversation_updated", updated);
+    
+    res.json(updated);
+  } catch (error) {
+    console.error("Update conversation error:", error);
+    res.status(500).json({ error: "Failed to update conversation" });
   }
 });
 
