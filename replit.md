@@ -4,11 +4,13 @@
 Lucidis is an AI-powered citizen relationship management platform built for government and education. It provides unified inbox communication, task management, form building, workflow automation, and AI-powered voice/avatar agents.
 
 ## Current State
-- **Phase**: Infrastructure Complete - Moving to Frontend Integration
-- **Backend**: Node.js/Express server with JWT authentication
+- **Phase**: ElevenLabs + Tavus Integration Complete
+- **Backend**: Node.js/Express server with JWT authentication, multi-tenant security
 - **Database**: PostgreSQL with Drizzle ORM
-- **Frontend**: React prototype (currently using mock data)
-- **Real-time**: Socket.io for live updates
+- **Frontend**: React with real backend API integration
+- **Real-time**: Socket.io for live updates with auth
+- **Voice AI**: ElevenLabs TTS/STT integrated
+- **Avatar AI**: Tavus CVI integration for video avatar conversations
 
 ## Architecture
 
@@ -28,41 +30,88 @@ AppOwner (Lucidis)
 - **Frontend**: React, Vite, TailwindCSS (CDN)
 - **Real-time**: Socket.io
 - **Auth**: JWT with bcrypt password hashing
+- **Voice AI**: ElevenLabs Flash v2.5 (TTS/STT)
+- **Avatar AI**: Tavus CVI (Real-time video conversations)
 
 ### Key Files
 - `server/index.ts` - Main backend server with API endpoints
+- `server/services/elevenlabs.ts` - ElevenLabs voice AI service
+- `server/services/tavus.ts` - Tavus AI Avatar service
 - `server/db.ts` - Database connection
 - `shared/schema.ts` - Drizzle database schema
-- `index.tsx` - React frontend (prototype with mock data)
+- `index.tsx` - React frontend with voice and avatar controls
+- `client/src/hooks/useWorkspaceData.ts` - Data fetching hooks
+- `client/src/hooks/useVoice.ts` - Voice controls hook
+- `client/src/hooks/useAvatar.ts` - Avatar controls hook
+- `client/src/components/AvatarModal.tsx` - AI Avatar conversation modal
+- `client/src/context/AuthContext.tsx` - Authentication context
 - `vite.config.ts` - Vite configuration with proxy to backend
 
 ### API Endpoints
+**Auth**
 - `POST /api/auth/register` - Create new user/account
 - `POST /api/auth/login` - Authenticate user
 - `GET /api/auth/me` - Get current user
+
+**Contacts**
 - `GET /api/workspaces/:id/contacts` - Get workspace contacts
-- `GET /api/workspaces/:id/conversations` - Get conversations
+- `POST /api/workspaces/:id/contacts` - Create contact
+- `PATCH /api/contacts/:id` - Update contact
+- `DELETE /api/contacts/:id` - Delete contact
+- `GET /api/workspaces/:id/contacts/search` - Search contacts
+
+**Conversations**
+- `GET /api/workspaces/:id/conversations` - Get conversations (with filtering)
+- `POST /api/workspaces/:id/conversations` - Create conversation
+- `PATCH /api/conversations/:id` - Update conversation
 - `GET /api/conversations/:id/messages` - Get messages
 - `POST /api/conversations/:id/messages` - Send message
-- `GET /api/workspaces/:id/tasks` - Get tasks
-- `GET /api/workspaces/:id/forms` - Get forms
-- `GET /api/workspaces/:id/workflows` - Get workflows
+
+**Tasks, Forms, Workflows**
+- `GET/POST /api/workspaces/:id/tasks`
+- `PATCH /api/tasks/:id`
+- `GET/POST /api/workspaces/:id/forms`
+- `GET/POST /api/workspaces/:id/workflows`
+
+**Voice AI**
+- `GET /api/voice/voices` - List available ElevenLabs voices
+- `POST /api/voice/tts` - Text-to-speech
+- `POST /api/voice/stt` - Speech-to-text
+
+**Avatar AI (Tavus)** - Workspace-scoped for tenant isolation
+- `GET /api/workspaces/:id/avatar/replicas` - List available avatar replicas
+- `GET /api/workspaces/:id/avatar/personas` - List available personas
+- `POST /api/workspaces/:id/avatar/conversations` - Start avatar conversation
+- `GET /api/workspaces/:id/avatar/conversations` - List conversations
+- `GET /api/workspaces/:id/avatar/conversations/:cid` - Get conversation details
+- `POST /api/workspaces/:id/avatar/conversations/:cid/end` - End conversation
 
 ### Environment Variables
 - `DATABASE_URL` - PostgreSQL connection string
 - `JWT_SECRET` - Secret for JWT token signing
+- `ELEVENLABS_API_KEY` - ElevenLabs API key for voice AI
+- `TAVUS_API_KEY` - Tavus API key for AI avatar conversations
+
+### Security
+- JWT authentication on all protected routes
+- Tenant isolation via user_workspaces join table
+- Workspace access verification on all data endpoints
+- Whitelisted field updates to prevent data contamination
+- Socket.io authentication with JWT
+
+## Completed Work
+1. Multi-tenant infrastructure with proper security
+2. Frontend-backend integration (replaced mock data)
+3. Unified inbox with real-time WebSocket updates
+4. ElevenLabs voice integration (TTS/STT)
 
 ## Remaining Work (PRD v3.1)
-1. Connect frontend to real backend APIs (remove mock data)
-2. Integrate ElevenLabs for voice/text AI
-3. Integrate Tavus for AI Avatar modality
-4. Build RAG pipeline with vector embeddings
-5. Twilio integration for SMS/Voice
-6. Stripe integration for billing
-7. Email channel (SendGrid)
-8. Workflow execution engine
-9. Form submission handling
-10. Production: Tailwind build, error tracking, caching
+1. Integrate Tavus for AI Avatar modality
+2. Build RAG pipeline with vector embeddings
+3. Communication channels (Twilio SMS/Voice, Email)
+4. Form/workflow execution engine
+5. Stripe billing integration
+6. Production: Tailwind build, error tracking, caching
 
 ## Running the App
 ```bash

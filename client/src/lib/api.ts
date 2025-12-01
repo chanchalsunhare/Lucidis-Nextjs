@@ -205,6 +205,110 @@ class ApiClient {
   async getContactLists(workspaceId: string) {
     return this.request<ContactList[]>(`/workspaces/${workspaceId}/lists`);
   }
+
+  async getVoices() {
+    return this.request<Voice[]>('/voice/voices');
+  }
+
+  async textToSpeech(text: string, voiceId?: string): Promise<Blob> {
+    const token = this.getToken();
+    const response = await fetch(`${API_BASE}/voice/tts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ text, voiceId }),
+    });
+
+    if (!response.ok) {
+      throw new Error('Text-to-speech failed');
+    }
+
+    return response.blob();
+  }
+
+  async speechToText(audioBlob: Blob): Promise<{ text: string }> {
+    const token = this.getToken();
+    const response = await fetch(`${API_BASE}/voice/stt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'audio/webm',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      },
+      body: audioBlob,
+    });
+
+    if (!response.ok) {
+      throw new Error('Speech-to-text failed');
+    }
+
+    return response.json();
+  }
+
+  async getAvatarReplicas(workspaceId: string) {
+    return this.request<AvatarReplica[]>(`/workspaces/${workspaceId}/avatar/replicas`);
+  }
+
+  async getAvatarPersonas(workspaceId: string) {
+    return this.request<AvatarPersona[]>(`/workspaces/${workspaceId}/avatar/personas`);
+  }
+
+  async createAvatarConversation(workspaceId: string, data: {
+    replicaId: string;
+    personaId?: string;
+    conversationName?: string;
+    customGreeting?: string;
+    context?: string;
+    maxDuration?: number;
+    enableRecording?: boolean;
+    testMode?: boolean;
+  }) {
+    return this.request<AvatarConversation>(`/workspaces/${workspaceId}/avatar/conversations`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async getAvatarConversations(workspaceId: string) {
+    return this.request<AvatarConversation[]>(`/workspaces/${workspaceId}/avatar/conversations`);
+  }
+
+  async getAvatarConversation(workspaceId: string, conversationId: string) {
+    return this.request<AvatarConversation>(`/workspaces/${workspaceId}/avatar/conversations/${conversationId}`);
+  }
+
+  async endAvatarConversation(workspaceId: string, conversationId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/avatar/conversations/${conversationId}/end`, {
+      method: 'POST',
+    });
+  }
+}
+
+export interface AvatarReplica {
+  replica_id: string;
+  replica_name: string;
+  thumbnail_video_url?: string;
+  training_progress?: string;
+  status: string;
+  created_at: string;
+}
+
+export interface AvatarPersona {
+  persona_id: string;
+  persona_name: string;
+  system_prompt?: string;
+  created_at: string;
+}
+
+export interface AvatarConversation {
+  conversation_id: string;
+  conversation_name?: string;
+  status: string;
+  conversation_url: string;
+  replica_id: string;
+  persona_id?: string;
+  created_at: string;
 }
 
 export interface Contact {
@@ -304,6 +408,15 @@ export interface ContactList {
   name: string;
   description: string | null;
   createdAt: string;
+}
+
+export interface Voice {
+  voice_id: string;
+  name: string;
+  category: string;
+  description?: string;
+  preview_url?: string;
+  labels?: Record<string, string>;
 }
 
 export const api = new ApiClient();

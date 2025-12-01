@@ -1,4 +1,5 @@
 import { WebSocket } from 'ws';
+import { Readable } from 'stream';
 
 const ELEVENLABS_API_URL = 'https://api.elevenlabs.io/v1';
 
@@ -110,23 +111,34 @@ class ElevenLabsService {
   async speechToText(options: STTOptions): Promise<{ text: string; language?: string }> {
     const { audioBuffer, languageCode } = options;
 
-    const formData = new FormData();
-    formData.append('audio', new Blob([audioBuffer]), 'audio.webm');
-    if (languageCode) {
-      formData.append('language_code', languageCode);
-    }
-
     const key = this.getApiKey();
     if (!key) {
       throw new Error('ElevenLabs API key not configured');
     }
 
+    const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
+    
+    let body = '';
+    body += `--${boundary}\r\n`;
+    body += `Content-Disposition: form-data; name="audio"; filename="audio.webm"\r\n`;
+    body += `Content-Type: audio/webm\r\n\r\n`;
+    
+    const audioBase64 = audioBuffer.toString('base64');
+    const audioString = Buffer.from(audioBase64, 'base64').toString('binary');
+    
+    const bodyBuffer = Buffer.concat([
+      Buffer.from(body, 'utf-8'),
+      audioBuffer,
+      Buffer.from(`\r\n--${boundary}--\r\n`, 'utf-8')
+    ]);
+
     const response = await fetch(`${ELEVENLABS_API_URL}/speech-to-text`, {
       method: 'POST',
       headers: {
         'xi-api-key': key,
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
       },
-      body: formData as unknown as BodyInit,
+      body: bodyBuffer,
     });
 
     if (!response.ok) {

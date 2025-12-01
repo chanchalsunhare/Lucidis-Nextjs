@@ -70,15 +70,28 @@ import {
   Receipt,
   Download,
   LogOut,
-  Loader2
+  Loader2,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  Radio,
+  Video
 } from "lucide-react";
 import { AuthProvider, useAuth } from './client/src/context/AuthContext';
 import { useContacts, useConversations, useTasks, useForms, useWorkflows, useMessages } from './client/src/hooks/useWorkspaceData';
 import { LoginPage } from './client/src/pages/LoginPage';
+import { useVoice } from './client/src/hooks/useVoice';
+import { AvatarModal } from './client/src/components/AvatarModal';
 
-class ErrorBoundary extends React.Component<{children?: React.ReactNode}, {hasError: boolean; error: Error | null}> {
-  state = { hasError: false, error: null };
-  static getDerivedStateFromError(error: Error) { return { hasError: true, error }; }
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+class ErrorBoundary extends React.Component<{children?: React.ReactNode}, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, error: null };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState { return { hasError: true, error }; }
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) { console.error("App Error:", error, errorInfo); }
   render() {
     if (this.state.hasError) {
@@ -87,7 +100,7 @@ class ErrorBoundary extends React.Component<{children?: React.ReactNode}, {hasEr
           <div className="max-w-lg">
             <h1 className="text-2xl font-bold mb-4 flex items-center gap-2"><AlertCircle className="w-8 h-8" /> Application Error</h1>
             <p className="mb-4">Something went wrong while rendering the application.</p>
-            <pre className="bg-white p-4 rounded border border-red-200 text-xs overflow-auto font-mono shadow-sm">{this.state.error?.toString()}</pre>
+            <pre className="bg-white p-4 rounded border border-red-200 text-xs overflow-auto font-mono shadow-sm">{this.state.error?.message || 'Unknown error'}</pre>
             <button onClick={() => window.location.reload()} className="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition-colors">Reload Application</button>
           </div>
         </div>
@@ -194,6 +207,82 @@ const DashboardView = () => {
   );
 };
 
+interface VoiceControlsProps {
+  onTranscript: (text: string) => void;
+  onSpeak: (text: string) => void;
+  isSpeaking: boolean;
+  stopSpeaking: () => void;
+}
+
+const VoiceControls = ({ onTranscript, onSpeak, isSpeaking, stopSpeaking }: VoiceControlsProps) => {
+  const { 
+    isRecording, 
+    isProcessing, 
+    error,
+    startRecording, 
+    stopRecording,
+    voices,
+    selectedVoiceId,
+    setSelectedVoiceId
+  } = useVoice({ onTranscript });
+
+  const [showVoices, setShowVoices] = useState(false);
+
+  return (
+    <div className="flex items-center gap-2">
+      {error && <span className="text-xs text-red-500">{error}</span>}
+      
+      <div className="relative">
+        <button 
+          onClick={() => setShowVoices(!showVoices)}
+          className="p-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100"
+          title="Select voice"
+        >
+          <Radio className="w-4 h-4" />
+        </button>
+        {showVoices && (
+          <div className="absolute bottom-10 left-0 bg-white border rounded-lg shadow-lg py-2 max-h-48 overflow-y-auto w-48 z-50">
+            {voices.slice(0, 10).map(v => (
+              <button
+                key={v.voice_id}
+                onClick={() => { setSelectedVoiceId(v.voice_id); setShowVoices(false); }}
+                className={`w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 ${selectedVoiceId === v.voice_id ? 'bg-blue-50 text-blue-600' : ''}`}
+              >
+                {v.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      
+      <button
+        onClick={isRecording ? stopRecording : startRecording}
+        disabled={isProcessing}
+        className={`p-2 rounded-lg transition-colors ${
+          isRecording 
+            ? 'bg-red-500 text-white animate-pulse' 
+            : isProcessing 
+              ? 'bg-gray-200 text-gray-400' 
+              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+        }`}
+        title={isRecording ? 'Stop recording' : 'Start voice input'}
+      >
+        {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+      </button>
+      
+      {isSpeaking && (
+        <button
+          onClick={stopSpeaking}
+          className="p-2 bg-blue-100 text-blue-600 rounded-lg"
+          title="Stop speaking"
+        >
+          <VolumeX className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
+};
+
 const InboxView = () => {
   const { conversations, isLoading: convLoading } = useConversations();
   const { contacts } = useContacts();
@@ -202,9 +291,17 @@ const InboxView = () => {
   const [text, setText] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const { currentWorkspace } = useAuth();
+  const [showAvatarModal, setShowAvatarModal] = useState(false);
+  
+  const handleVoiceTranscript = useCallback((transcript: string) => {
+    setText(prev => prev ? `${prev} ${transcript}` : transcript);
+  }, []);
+  
+  const { speak, isSpeaking, stopSpeaking } = useVoice({ onTranscript: handleVoiceTranscript });
 
   const activeConv = conversations.find(c => c.id === selectedConvId);
   const contactsMap = useMemo(() => Object.fromEntries(contacts.map(c => [c.id, c])), [contacts]);
+  const activeContact = activeConv ? contactsMap[activeConv.contactId] : null;
 
   const handleSend = async () => {
     if (!text.trim()) return;
@@ -214,6 +311,12 @@ const InboxView = () => {
       setLocalError(result.error);
     } else {
       setText("");
+    }
+  };
+
+  const handlePlayMessage = (content: string | null) => {
+    if (content) {
+      speak(content);
     }
   };
 
@@ -243,26 +346,47 @@ const InboxView = () => {
         <div className="flex-1 flex flex-col">
           <div className="h-14 border-b flex items-center justify-between px-6">
             <span className="font-bold text-gray-900">{contactsMap[activeConv.contactId]?.name || 'Unknown'}</span>
-            <div className="flex gap-2 text-gray-400"><Phone className="w-4 h-4 cursor-pointer hover:text-gray-600" /><Archive className="w-4 h-4 cursor-pointer hover:text-gray-600" /></div>
+            <div className="flex gap-2 text-gray-400">
+              <button onClick={() => setShowAvatarModal(true)} title="Start AI Avatar call" className="p-1 hover:text-blue-600 transition-colors">
+                <Video className="w-4 h-4" />
+              </button>
+              <Phone className="w-4 h-4 cursor-pointer hover:text-gray-600" />
+              <Archive className="w-4 h-4 cursor-pointer hover:text-gray-600" />
+            </div>
           </div>
           <div className="flex-1 p-6 bg-gray-50 overflow-y-auto space-y-4">
             {msgLoading ? <LoadingSpinner /> : messages.map(m => (
               <div key={m.id} className={`flex ${m.senderType === 'agent' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[75%] p-3 rounded-lg shadow-sm text-sm ${m.senderType === 'agent' ? 'bg-blue-600 text-white rounded-br-none' : 'bg-white border rounded-bl-none'}`}>
+                <div className={`group max-w-[75%] p-3 rounded-lg shadow-sm text-sm ${m.senderType === 'agent' ? 'bg-blue-600 text-white rounded-br-none' : 'bg-white border rounded-bl-none'}`}>
                   {m.content}
+                  <button 
+                    onClick={() => handlePlayMessage(m.content)}
+                    className={`ml-2 opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center ${m.senderType === 'agent' ? 'text-blue-200 hover:text-white' : 'text-gray-400 hover:text-gray-600'}`}
+                    title="Play message"
+                  >
+                    <Volume2 className="w-3 h-3" />
+                  </button>
                 </div>
               </div>
             ))}
           </div>
           <div className="p-4 border-t bg-white">
             {displayError && <div className="mb-2 p-2 bg-red-50 text-red-600 text-sm rounded">{displayError}</div>}
-            <div className="flex gap-2">
+            <div className="flex gap-2 items-center">
               <input className="flex-1 border rounded-lg px-4 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reply..." value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSend()} />
+              <VoiceControls onTranscript={handleVoiceTranscript} onSpeak={speak} isSpeaking={isSpeaking} stopSpeaking={stopSpeaking} />
               <button onClick={handleSend} className="bg-blue-600 text-white p-2 rounded-lg hover:bg-blue-700"><Send className="w-4 h-4" /></button>
             </div>
           </div>
         </div>
       ) : <div className="flex-1 flex items-center justify-center text-gray-400">Select a conversation</div>}
+      
+      <AvatarModal 
+        isOpen={showAvatarModal} 
+        onClose={() => setShowAvatarModal(false)} 
+        workspaceId={currentWorkspace?.id || null}
+        contextInfo={activeContact ? `Conversation with ${activeContact.name || 'contact'}. Subject: ${activeConv?.subject || 'General inquiry'}` : undefined}
+      />
     </div>
   );
 };

@@ -9,6 +9,8 @@ import {
   accounts, workspaces, users, userWorkspaces, contacts, conversations, messages, tasks, forms, workflows, knowledgeSources, campaigns, contactLists,
 } from "../shared/schema";
 import { eq, desc, and, inArray } from "drizzle-orm";
+import { elevenlabsService } from './services/elevenlabs';
+import { tavusService } from './services/tavus';
 
 const app = express();
 const httpServer = createServer(app);
@@ -19,11 +21,23 @@ if (!JWT_SECRET) {
   process.exit(1);
 }
 
+const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
+const TAVUS_API_KEY = process.env.TAVUS_API_KEY;
+
+if (!ELEVENLABS_API_KEY) {
+  console.warn("WARNING: ELEVENLABS_API_KEY not configured - voice features will be disabled");
+}
+
+if (!TAVUS_API_KEY) {
+  console.warn("WARNING: TAVUS_API_KEY not configured - avatar features will be disabled");
+}
+
 const io = new Server(httpServer, {
   cors: { origin: "*", methods: ["GET", "POST"] }
 });
 
 app.use(cors());
+app.use('/api/voice/stt', express.raw({ type: 'audio/webm', limit: '10mb' }));
 app.use(express.json());
 
 interface AuthUser {
@@ -611,6 +625,164 @@ app.get("/api/workspaces/:workspaceId/lists", authenticateToken, requireWorkspac
   } catch (error) {
     console.error("Get lists error:", error);
     res.status(500).json({ error: "Failed to fetch lists" });
+  }
+});
+
+app.get("/api/voice/voices", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!ELEVENLABS_API_KEY) {
+      return res.status(503).json({ error: "Voice features not configured" });
+    }
+    const voices = await elevenlabsService.listVoices();
+    res.json(voices);
+  } catch (error) {
+    console.error("List voices error:", error);
+    res.status(500).json({ error: "Failed to list voices" });
+  }
+});
+
+app.post("/api/voice/tts", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!ELEVENLABS_API_KEY) {
+      return res.status(503).json({ error: "Voice features not configured" });
+    }
+    const { text, voiceId, modelId, voiceSettings } = req.body;
+    
+    if (!text) {
+      return res.status(400).json({ error: "Text is required" });
+    }
+    
+    const audioBuffer = await elevenlabsService.textToSpeech({
+      text,
+      voiceId,
+      modelId,
+      voiceSettings,
+    });
+    
+    res.set({
+      'Content-Type': 'audio/mpeg',
+      'Content-Length': audioBuffer.length,
+    });
+    res.send(audioBuffer);
+  } catch (error) {
+    console.error("TTS error:", error);
+    res.status(500).json({ error: "Text-to-speech failed" });
+  }
+});
+
+app.post("/api/voice/stt", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!ELEVENLABS_API_KEY) {
+      return res.status(503).json({ error: "Voice features not configured" });
+    }
+    
+    const audioBuffer = req.body as Buffer;
+    if (!audioBuffer || audioBuffer.length === 0) {
+      return res.status(400).json({ error: "Audio data required" });
+    }
+    
+    const result = await elevenlabsService.speechToText({ audioBuffer });
+    res.json(result);
+  } catch (error) {
+    console.error("STT error:", error);
+    res.status(500).json({ error: "Speech-to-text failed" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/avatar/replicas", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!TAVUS_API_KEY) {
+      return res.status(503).json({ error: "Avatar features not configured" });
+    }
+    const replicas = await tavusService.listReplicas();
+    res.json(replicas);
+  } catch (error) {
+    console.error("List replicas error:", error);
+    res.status(500).json({ error: "Failed to list avatar replicas" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/avatar/personas", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!TAVUS_API_KEY) {
+      return res.status(503).json({ error: "Avatar features not configured" });
+    }
+    const personas = await tavusService.listPersonas();
+    res.json(personas);
+  } catch (error) {
+    console.error("List personas error:", error);
+    res.status(500).json({ error: "Failed to list avatar personas" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/avatar/conversations", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!TAVUS_API_KEY) {
+      return res.status(503).json({ error: "Avatar features not configured" });
+    }
+    const { workspaceId } = req.params;
+    const { replicaId, personaId, conversationName, customGreeting, context, maxDuration, enableRecording, testMode } = req.body;
+    
+    if (!replicaId) {
+      return res.status(400).json({ error: "replicaId is required" });
+    }
+    
+    const conversation = await tavusService.createConversation({
+      replicaId,
+      personaId,
+      conversationName: conversationName || `Workspace ${workspaceId} call`,
+      customGreeting,
+      context,
+      maxDuration,
+      enableRecording,
+      testMode,
+    });
+    
+    res.status(201).json(conversation);
+  } catch (error) {
+    console.error("Create avatar conversation error:", error);
+    res.status(500).json({ error: "Failed to create avatar conversation" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/avatar/conversations", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!TAVUS_API_KEY) {
+      return res.status(503).json({ error: "Avatar features not configured" });
+    }
+    const conversations = await tavusService.listConversations();
+    res.json(conversations);
+  } catch (error) {
+    console.error("List avatar conversations error:", error);
+    res.status(500).json({ error: "Failed to list avatar conversations" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/avatar/conversations/:conversationId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!TAVUS_API_KEY) {
+      return res.status(503).json({ error: "Avatar features not configured" });
+    }
+    const { conversationId } = req.params;
+    const conversation = await tavusService.getConversation(conversationId);
+    res.json(conversation);
+  } catch (error) {
+    console.error("Get avatar conversation error:", error);
+    res.status(500).json({ error: "Failed to get avatar conversation" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/avatar/conversations/:conversationId/end", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!TAVUS_API_KEY) {
+      return res.status(503).json({ error: "Avatar features not configured" });
+    }
+    const { conversationId } = req.params;
+    await tavusService.endConversation(conversationId);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("End avatar conversation error:", error);
+    res.status(500).json({ error: "Failed to end avatar conversation" });
   }
 });
 
