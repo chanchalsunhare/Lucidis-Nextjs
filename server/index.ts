@@ -1,0 +1,492 @@
+import express, { type Request, Response, NextFunction } from "express";
+import cors from "cors";
+import { createServer } from "http";
+import { Server } from "socket.io";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { db } from "./db";
+import { 
+  accounts, workspaces, users, userWorkspaces, contacts, conversations, messages, tasks, forms, workflows, knowledgeSources, campaigns, contactLists,
+} from "../shared/schema";
+import { eq, desc, and, inArray } from "drizzle-orm";
+
+const app = express();
+const httpServer = createServer(app);
+
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error("FATAL: JWT_SECRET environment variable is required");
+  process.exit(1);
+}
+
+const io = new Server(httpServer, {
+  cors: { origin: "*", methods: ["GET", "POST"] }
+});
+
+app.use(cors());
+app.use(express.json());
+
+interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+  accountId: string;
+}
+
+interface AuthRequest extends Request {
+  user?: AuthUser;
+}
+
+const authenticateToken = (req: AuthRequest, res: Response, next: NextFunction) => {
+  const authHeader = req.headers["authorization"];
+  const token = authHeader && authHeader.split(" ")[1];
+  
+  if (!token) {
+    return res.status(401).json({ error: "Access token required" });
+  }
+  
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    req.user = decoded;
+    next();
+  } catch (err) {
+    return res.status(403).json({ error: "Invalid or expired token" });
+  }
+};
+
+async function verifyWorkspaceAccess(userId: string, workspaceId: string): Promise<boolean> {
+  const membership = await db.select()
+    .from(userWorkspaces)
+    .where(and(
+      eq(userWorkspaces.userId, userId),
+      eq(userWorkspaces.workspaceId, workspaceId)
+    ))
+    .limit(1);
+  return membership.length > 0;
+}
+
+async function getUserWorkspaceIds(userId: string): Promise<string[]> {
+  const memberships = await db.select({ workspaceId: userWorkspaces.workspaceId })
+    .from(userWorkspaces)
+    .where(eq(userWorkspaces.userId, userId));
+  return memberships.map(m => m.workspaceId);
+}
+
+const requireWorkspaceAccess = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  const { workspaceId } = req.params;
+  if (!workspaceId) {
+    return res.status(400).json({ error: "Workspace ID required" });
+  }
+  
+  const hasAccess = await verifyWorkspaceAccess(req.user!.id, workspaceId);
+  if (!hasAccess) {
+    return res.status(403).json({ error: "Access denied to this workspace" });
+  }
+  
+  next();
+};
+
+app.post("/api/auth/register", async (req: Request, res: Response) => {
+  try {
+    const { email, password, name } = req.body;
+    
+    if (!email || !password) {
+      return res.status(400).json({ error: "Email and password are required" });
+    }
+    
+    const existingUser = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (existingUser.length > 0) {
+      return res.status(400).json({ error: "User already exists" });
+    }
+    
+    const passwordHash = await bcrypt.hash(password, 12);
+    
+    const [account] = await db.insert(accounts).values({
+      name: name ? `${name}'s Organization` : "My Organization",
+      themeConfig: { primaryColor: "#2563eb", sidebarBg: "#0f172a" }
+    }).returning();
+    
+    const [workspace] = await db.insert(workspaces).values({
+      accountId: account.id,
+      name: "Default Workspace"
+    }).returning();
+    
+    const [user] = await db.insert(users).values({
+      email,
+      passwordHash,
+      name,
+      role: "account_admin",
+      accountId: account.id,
+    }).returning();
+    
+    await db.insert(userWorkspaces).values({
+      userId: user.id,
+      workspaceId: workspace.id,
+      role: "admin"
+    });
+    
+    const token = jwt.sign(
+      { id: user.id, email: user.email, role: user.role, accountId: account.id },
+      JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+    
+    res.status(201).json({ 
+      token, 
+      user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      account: { id: account.id, name: account.name },
+      workspace: { id: workspace.id, name: workspace.name }
+    });
+  } catch (error) {
+    console.error("Registration error:", error);
+    res.status(500).json({ error: "Registration failed" });
+  }
+});
+
+app.post("/api/auth/login", async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+    
+    if (!email || !password) {
+      return res.status(400).json({ error: "Email and password are required" });
+    }
+    
+    const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (!user || !user.passwordHash) {
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
+    
+    const validPassword = await bcrypt.compare(password, user.passwordHash);
+    if (!validPassword) {
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
+    
+    const [account] = user.accountId 
+      ? await db.select().from(accounts).where(eq(accounts.id, user.accountId)).limit(1)
+      : [null];
+    
+    const workspaceIds = await getUserWorkspaceIds(user.id);
+    const userWorkspacesList = workspaceIds.length > 0
+      ? await db.select().from(workspaces).where(inArray(workspaces.id, workspaceIds))
+      : [];
+    
+    const token = jwt.sign(
+      { id: user.id, email: user.email, role: user.role, accountId: user.accountId },
+      JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+    
+    res.json({ 
+      token, 
+      user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      account,
+      workspaces: userWorkspacesList
+    });
+  } catch (error) {
+    console.error("Login error:", error);
+    res.status(500).json({ error: "Login failed" });
+  }
+});
+
+app.get("/api/auth/me", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    const [account] = user.accountId 
+      ? await db.select().from(accounts).where(eq(accounts.id, user.accountId)).limit(1)
+      : [null];
+    
+    const workspaceIds = await getUserWorkspaceIds(user.id);
+    const userWorkspacesList = workspaceIds.length > 0
+      ? await db.select().from(workspaces).where(inArray(workspaces.id, workspaceIds))
+      : [];
+    
+    res.json({ 
+      user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      account,
+      workspaces: userWorkspacesList
+    });
+  } catch (error) {
+    console.error("Auth check error:", error);
+    res.status(500).json({ error: "Auth check failed" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/contacts", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(contacts).where(eq(contacts.workspaceId, workspaceId)).orderBy(desc(contacts.createdAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get contacts error:", error);
+    res.status(500).json({ error: "Failed to fetch contacts" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/contacts", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const [contact] = await db.insert(contacts).values({
+      ...req.body,
+      workspaceId
+    }).returning();
+    res.status(201).json(contact);
+  } catch (error) {
+    console.error("Create contact error:", error);
+    res.status(500).json({ error: "Failed to create contact" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/conversations", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(conversations).where(eq(conversations.workspaceId, workspaceId)).orderBy(desc(conversations.lastMessageAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get conversations error:", error);
+    res.status(500).json({ error: "Failed to fetch conversations" });
+  }
+});
+
+app.get("/api/conversations/:conversationId/messages", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { conversationId } = req.params;
+    
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, conversationId)).limit(1);
+    if (!conv) {
+      return res.status(404).json({ error: "Conversation not found" });
+    }
+    
+    const hasAccess = await verifyWorkspaceAccess(req.user!.id, conv.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    
+    const result = await db.select().from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.createdAt);
+    res.json(result);
+  } catch (error) {
+    console.error("Get messages error:", error);
+    res.status(500).json({ error: "Failed to fetch messages" });
+  }
+});
+
+app.post("/api/conversations/:conversationId/messages", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { conversationId } = req.params;
+    const { content, senderType } = req.body;
+    
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, conversationId)).limit(1);
+    if (!conv) {
+      return res.status(404).json({ error: "Conversation not found" });
+    }
+    
+    const hasAccess = await verifyWorkspaceAccess(req.user!.id, conv.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    
+    const [message] = await db.insert(messages).values({
+      conversationId,
+      content,
+      senderType: senderType || "agent",
+      senderId: req.user!.id
+    }).returning();
+    
+    await db.update(conversations)
+      .set({ lastMessageAt: new Date() })
+      .where(eq(conversations.id, conversationId));
+    
+    io.to(`workspace:${conv.workspaceId}`).emit("new_message", message);
+    
+    res.status(201).json(message);
+  } catch (error) {
+    console.error("Send message error:", error);
+    res.status(500).json({ error: "Failed to send message" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/tasks", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)).orderBy(desc(tasks.createdAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get tasks error:", error);
+    res.status(500).json({ error: "Failed to fetch tasks" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/tasks", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const [task] = await db.insert(tasks).values({
+      ...req.body,
+      workspaceId
+    }).returning();
+    res.status(201).json(task);
+  } catch (error) {
+    console.error("Create task error:", error);
+    res.status(500).json({ error: "Failed to create task" });
+  }
+});
+
+app.patch("/api/tasks/:taskId", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { taskId } = req.params;
+    
+    const [existingTask] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
+    if (!existingTask) {
+      return res.status(404).json({ error: "Task not found" });
+    }
+    
+    const hasAccess = await verifyWorkspaceAccess(req.user!.id, existingTask.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    
+    const [task] = await db.update(tasks)
+      .set(req.body)
+      .where(eq(tasks.id, taskId))
+      .returning();
+    res.json(task);
+  } catch (error) {
+    console.error("Update task error:", error);
+    res.status(500).json({ error: "Failed to update task" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/forms", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(forms).where(eq(forms.workspaceId, workspaceId)).orderBy(desc(forms.createdAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get forms error:", error);
+    res.status(500).json({ error: "Failed to fetch forms" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/forms", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const [form] = await db.insert(forms).values({
+      ...req.body,
+      workspaceId
+    }).returning();
+    res.status(201).json(form);
+  } catch (error) {
+    console.error("Create form error:", error);
+    res.status(500).json({ error: "Failed to create form" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/workflows", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(workflows).where(eq(workflows.workspaceId, workspaceId)).orderBy(desc(workflows.createdAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get workflows error:", error);
+    res.status(500).json({ error: "Failed to fetch workflows" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/workflows", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const [workflow] = await db.insert(workflows).values({
+      ...req.body,
+      workspaceId
+    }).returning();
+    res.status(201).json(workflow);
+  } catch (error) {
+    console.error("Create workflow error:", error);
+    res.status(500).json({ error: "Failed to create workflow" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/knowledge-sources", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(knowledgeSources).where(eq(knowledgeSources.workspaceId, workspaceId)).orderBy(desc(knowledgeSources.createdAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get knowledge sources error:", error);
+    res.status(500).json({ error: "Failed to fetch knowledge sources" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/knowledge-sources", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const [source] = await db.insert(knowledgeSources).values({
+      ...req.body,
+      workspaceId,
+      status: "indexing"
+    }).returning();
+    res.status(201).json(source);
+  } catch (error) {
+    console.error("Create knowledge source error:", error);
+    res.status(500).json({ error: "Failed to create knowledge source" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/campaigns", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(campaigns).where(eq(campaigns.workspaceId, workspaceId)).orderBy(desc(campaigns.createdAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get campaigns error:", error);
+    res.status(500).json({ error: "Failed to fetch campaigns" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/lists", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const result = await db.select().from(contactLists).where(eq(contactLists.workspaceId, workspaceId)).orderBy(desc(contactLists.createdAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get lists error:", error);
+    res.status(500).json({ error: "Failed to fetch lists" });
+  }
+});
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth.token;
+  if (!token) {
+    return next(new Error("Authentication required"));
+  }
+  
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    socket.data.user = decoded;
+    next();
+  } catch (err) {
+    next(new Error("Invalid token"));
+  }
+});
+
+io.on("connection", async (socket) => {
+  console.log("Client connected:", socket.id, "User:", socket.data.user?.email);
+  
+  const workspaceIds = await getUserWorkspaceIds(socket.data.user.id);
+  workspaceIds.forEach(wsId => {
+    socket.join(`workspace:${wsId}`);
+  });
+  
+  socket.on("disconnect", () => {
+    console.log("Client disconnected:", socket.id);
+  });
+});
+
+const PORT = process.env.PORT || 3001;
+httpServer.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
+
+export { app, io };
