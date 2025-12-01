@@ -49,6 +49,10 @@ class TavusService {
     return this.apiKey || process.env.TAVUS_API_KEY || null;
   }
 
+  isConfigured(): boolean {
+    return !!this.getApiKey();
+  }
+
   private getHeaders(): Record<string, string> {
     const key = this.getApiKey();
     if (!key) {

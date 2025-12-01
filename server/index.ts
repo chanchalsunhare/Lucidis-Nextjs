@@ -899,6 +899,213 @@ app.post("/api/workspaces/:workspaceId/ai/generate", authenticateToken, requireW
   }
 });
 
+// ===== AGENT MANAGEMENT ENDPOINTS =====
+import { agentOrchestrator } from './services/agentOrchestrator';
+
+app.get("/api/workspaces/:workspaceId/agents", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const agents = await agentOrchestrator.listAgents(workspaceId);
+    res.json(agents);
+  } catch (error) {
+    console.error("List agents error:", error);
+    res.status(500).json({ error: "Failed to list agents" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/agents/:agentId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, agentId } = req.params;
+    const agent = await agentOrchestrator.getAgent(agentId, workspaceId);
+    if (!agent) {
+      return res.status(404).json({ error: "Agent not found" });
+    }
+    res.json(agent);
+  } catch (error) {
+    console.error("Get agent error:", error);
+    res.status(500).json({ error: "Failed to get agent" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/agents", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { name, description, persona, instructions, departmentId, teamId, voiceConfig, avatarConfig, capabilities } = req.body;
+    
+    if (!name) {
+      return res.status(400).json({ error: "Agent name is required" });
+    }
+    
+    const agent = await agentOrchestrator.createAgent(workspaceId, {
+      name,
+      description,
+      persona,
+      instructions,
+      departmentId,
+      teamId,
+      voiceConfig,
+      avatarConfig,
+      capabilities,
+    });
+    
+    res.status(201).json(agent);
+  } catch (error) {
+    console.error("Create agent error:", error);
+    res.status(500).json({ error: "Failed to create agent" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/agents/:agentId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, agentId } = req.params;
+    await agentOrchestrator.updateAgent(agentId, workspaceId, req.body);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Update agent error:", error);
+    res.status(500).json({ error: "Failed to update agent" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/agents/:agentId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, agentId } = req.params;
+    await agentOrchestrator.deleteAgent(agentId, workspaceId);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Delete agent error:", error);
+    res.status(500).json({ error: "Failed to delete agent" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/agents/:agentId/modalities/:modality/toggle", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { agentId, modality } = req.params;
+    const { enabled } = req.body;
+    await agentOrchestrator.toggleModality(agentId, modality, enabled);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Toggle modality error:", error);
+    res.status(500).json({ error: "Failed to toggle modality" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/agents/:agentId/channels/:channel/toggle", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { agentId, channel } = req.params;
+    const { enabled } = req.body;
+    await agentOrchestrator.toggleChannel(agentId, channel, enabled);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Toggle channel error:", error);
+    res.status(500).json({ error: "Failed to toggle channel" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/agents/:agentId/knowledge", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { agentId } = req.params;
+    const { knowledgeSourceId, scope } = req.body;
+    await agentOrchestrator.linkKnowledge(agentId, knowledgeSourceId, scope);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Link knowledge error:", error);
+    res.status(500).json({ error: "Failed to link knowledge" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/agents/:agentId/knowledge/:knowledgeSourceId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { agentId, knowledgeSourceId } = req.params;
+    await agentOrchestrator.unlinkKnowledge(agentId, knowledgeSourceId);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Unlink knowledge error:", error);
+    res.status(500).json({ error: "Failed to unlink knowledge" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/agents/:agentId/workflows", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { agentId } = req.params;
+    const { workflowId, triggerType, condition } = req.body;
+    await agentOrchestrator.linkWorkflow(agentId, workflowId, triggerType, condition);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Link workflow error:", error);
+    res.status(500).json({ error: "Failed to link workflow" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/agents/:agentId/workflows/:workflowId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { agentId, workflowId } = req.params;
+    await agentOrchestrator.unlinkWorkflow(agentId, workflowId);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Unlink workflow error:", error);
+    res.status(500).json({ error: "Failed to unlink workflow" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/conversations/:conversationId/assign-agent", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { conversationId } = req.params;
+    const { agentId } = req.body;
+    await agentOrchestrator.assignAgentToConversation(conversationId, agentId);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Assign agent error:", error);
+    res.status(500).json({ error: "Failed to assign agent" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/conversations/:conversationId/handoff", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { conversationId } = req.params;
+    const { fromAgentId, toAgentId, reason, triggeredBy } = req.body;
+    await agentOrchestrator.handoffConversation(conversationId, fromAgentId, toAgentId, reason, triggeredBy);
+    io.to(`workspace:${req.params.workspaceId}`).emit("agent:handoff", { conversationId, fromAgentId, toAgentId, reason });
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Handoff error:", error);
+    res.status(500).json({ error: "Failed to handoff conversation" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/knowledge/global", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const sources = await agentOrchestrator.getGlobalKnowledge(workspaceId);
+    res.json(sources);
+  } catch (error) {
+    console.error("Get global knowledge error:", error);
+    res.status(500).json({ error: "Failed to get global knowledge" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/knowledge/global", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { knowledgeSourceId } = req.body;
+    await agentOrchestrator.setGlobalKnowledge(workspaceId, knowledgeSourceId);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Set global knowledge error:", error);
+    res.status(500).json({ error: "Failed to set global knowledge" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/knowledge/global/:knowledgeSourceId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, knowledgeSourceId } = req.params;
+    await agentOrchestrator.removeGlobalKnowledge(workspaceId, knowledgeSourceId);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Remove global knowledge error:", error);
+    res.status(500).json({ error: "Failed to remove global knowledge" });
+  }
+});
+
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
   if (!token) {

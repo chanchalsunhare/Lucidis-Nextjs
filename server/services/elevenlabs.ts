@@ -1,7 +1,4 @@
-import { WebSocket } from 'ws';
-import { Readable } from 'stream';
-
-const ELEVENLABS_API_URL = 'https://api.elevenlabs.io/v1';
+import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js';
 
 export interface VoiceSettings {
   stability: number;
@@ -24,25 +21,42 @@ export interface STTOptions {
 }
 
 export interface Voice {
-  voice_id: string;
+  voiceId: string;
   name: string;
   category: string;
   description?: string;
-  preview_url?: string;
+  previewUrl?: string;
   labels?: Record<string, string>;
 }
 
+export interface ConversationalAIConfig {
+  agentId?: string;
+  voiceId?: string;
+  firstMessage?: string;
+  systemPrompt?: string;
+  languageCode?: string;
+}
+
+const ELEVENLABS_API_URL = 'https://api.elevenlabs.io/v1';
+
 class ElevenLabsService {
+  private client: ElevenLabsClient | null = null;
   private apiKey: string | null = null;
   private defaultVoiceId = 'EXAVITQu4vr4xnSDxMaL'; // Sarah - default voice
   private defaultModelId = 'eleven_flash_v2_5'; // Fast model for real-time
 
-  setApiKey(key: string) {
-    this.apiKey = key;
-  }
-
-  getApiKey(): string | null {
-    return this.apiKey || process.env.ELEVENLABS_API_KEY || null;
+  private getClient(): ElevenLabsClient {
+    const key = this.getApiKey();
+    if (!key) {
+      throw new Error('ElevenLabs API key not configured');
+    }
+    
+    if (!this.client || this.apiKey !== key) {
+      this.apiKey = key;
+      this.client = new ElevenLabsClient({ apiKey: key });
+    }
+    
+    return this.client;
   }
 
   private getHeaders(): Record<string, string> {
@@ -56,6 +70,19 @@ class ElevenLabsService {
     };
   }
 
+  setApiKey(key: string) {
+    this.apiKey = key;
+    this.client = null;
+  }
+
+  getApiKey(): string | null {
+    return this.apiKey || process.env.ELEVENLABS_API_KEY || null;
+  }
+
+  isConfigured(): boolean {
+    return !!this.getApiKey();
+  }
+
   async listVoices(): Promise<Voice[]> {
     const response = await fetch(`${ELEVENLABS_API_URL}/voices`, {
       headers: this.getHeaders(),
@@ -67,7 +94,36 @@ class ElevenLabsService {
     }
 
     const data = await response.json();
-    return data.voices || [];
+    return (data.voices || []).map((v: any) => ({
+      voiceId: v.voice_id,
+      name: v.name,
+      category: v.category || 'custom',
+      description: v.description,
+      previewUrl: v.preview_url,
+      labels: v.labels,
+    }));
+  }
+
+  async getVoice(voiceId: string): Promise<Voice | null> {
+    try {
+      const response = await fetch(`${ELEVENLABS_API_URL}/voices/${voiceId}`, {
+        headers: this.getHeaders(),
+      });
+
+      if (!response.ok) return null;
+
+      const voice = await response.json();
+      return {
+        voiceId: voice.voice_id,
+        name: voice.name,
+        category: voice.category || 'custom',
+        description: voice.description,
+        previewUrl: voice.preview_url,
+        labels: voice.labels,
+      };
+    } catch {
+      return null;
+    }
   }
 
   async textToSpeech(options: TTSOptions): Promise<Buffer> {
@@ -77,25 +133,18 @@ class ElevenLabsService {
       modelId = this.defaultModelId,
       voiceSettings = { stability: 0.5, similarity_boost: 0.75 },
       outputFormat = 'mp3_44100_128',
-      languageCode,
     } = options;
-
-    const body: Record<string, unknown> = {
-      text,
-      model_id: modelId,
-      voice_settings: voiceSettings,
-    };
-
-    if (languageCode) {
-      body.language_code = languageCode;
-    }
 
     const response = await fetch(
       `${ELEVENLABS_API_URL}/text-to-speech/${voiceId}?output_format=${outputFormat}`,
       {
         method: 'POST',
         headers: this.getHeaders(),
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          text,
+          model_id: modelId,
+          voice_settings: voiceSettings,
+        }),
       }
     );
 
@@ -106,6 +155,41 @@ class ElevenLabsService {
 
     const arrayBuffer = await response.arrayBuffer();
     return Buffer.from(arrayBuffer);
+  }
+
+  async textToSpeechStream(
+    text: string,
+    voiceId: string = this.defaultVoiceId,
+    onChunk: (chunk: Buffer) => void
+  ): Promise<void> {
+    const response = await fetch(
+      `${ELEVENLABS_API_URL}/text-to-speech/${voiceId}/stream`,
+      {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify({
+          text,
+          model_id: this.defaultModelId,
+          voice_settings: {
+            stability: 0.5,
+            similarity_boost: 0.75,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error('TTS stream failed');
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('No response body');
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      onChunk(Buffer.from(value));
+    }
   }
 
   async speechToText(options: STTOptions): Promise<{ text: string; language?: string }> {
@@ -122,9 +206,6 @@ class ElevenLabsService {
     body += `--${boundary}\r\n`;
     body += `Content-Disposition: form-data; name="audio"; filename="audio.webm"\r\n`;
     body += `Content-Type: audio/webm\r\n\r\n`;
-    
-    const audioBase64 = audioBuffer.toString('base64');
-    const audioString = Buffer.from(audioBase64, 'base64').toString('binary');
     
     const bodyBuffer = Buffer.concat([
       Buffer.from(body, 'utf-8'),
@@ -146,89 +227,93 @@ class ElevenLabsService {
       throw new Error(`STT failed: ${error}`);
     }
 
-    return response.json();
+    const result = await response.json();
+    return {
+      text: result.text || '',
+      language: result.detected_language,
+    };
   }
 
-  createStreamingConnection(voiceId: string = this.defaultVoiceId): WebSocket {
+  async getModels(): Promise<Array<{ modelId: string; name: string; description?: string }>> {
+    const response = await fetch(`${ELEVENLABS_API_URL}/models`, {
+      headers: this.getHeaders(),
+    });
+
+    if (!response.ok) {
+      throw new Error('Failed to list models');
+    }
+
+    const models = await response.json();
+    return models.map((m: any) => ({
+      modelId: m.model_id,
+      name: m.name,
+      description: m.description,
+    }));
+  }
+
+  async createVoice(name: string, files: Buffer[], description?: string): Promise<Voice> {
     const key = this.getApiKey();
     if (!key) {
       throw new Error('ElevenLabs API key not configured');
     }
 
-    const ws = new WebSocket(
-      `wss://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream-input?model_id=${this.defaultModelId}&output_format=mp3_44100_128`,
-      {
-        headers: {
-          'xi-api-key': key,
-        },
-      }
-    );
+    const formData = new FormData();
+    formData.append('name', name);
+    if (description) formData.append('description', description);
+    
+    files.forEach((file, index) => {
+      const blob = new Blob([file], { type: 'audio/mpeg' });
+      formData.append('files', blob, `voice_sample_${index}.mp3`);
+    });
 
-    return ws;
+    const response = await fetch(`${ELEVENLABS_API_URL}/voices/add`, {
+      method: 'POST',
+      headers: {
+        'xi-api-key': key,
+      },
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`Failed to create voice: ${error}`);
+    }
+
+    const voice = await response.json();
+    return {
+      voiceId: voice.voice_id,
+      name: voice.name || name,
+      category: 'cloned',
+      description,
+    };
   }
 
-  async streamTextToSpeech(
-    text: string,
-    voiceId: string = this.defaultVoiceId,
-    onChunk: (chunk: Buffer) => void
-  ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const ws = this.createStreamingConnection(voiceId);
-      let resolved = false;
-
-      ws.on('open', () => {
-        ws.send(
-          JSON.stringify({
-            text: ' ',
-            voice_settings: {
-              stability: 0.5,
-              similarity_boost: 0.75,
-            },
-            generation_config: {
-              flush: false,
-            },
-          })
-        );
-
-        ws.send(
-          JSON.stringify({
-            text: text,
-            flush: true,
-          })
-        );
-
-        ws.send(JSON.stringify({ text: '' }));
+  async deleteVoice(voiceId: string): Promise<boolean> {
+    try {
+      const response = await fetch(`${ELEVENLABS_API_URL}/voices/${voiceId}`, {
+        method: 'DELETE',
+        headers: this.getHeaders(),
       });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
 
-      ws.on('message', (data: Buffer) => {
-        try {
-          const message = JSON.parse(data.toString());
-          if (message.audio) {
-            const audioChunk = Buffer.from(message.audio, 'base64');
-            onChunk(audioChunk);
-          }
-          if (message.isFinal) {
-            resolved = true;
-            ws.close();
-            resolve();
-          }
-        } catch (e) {
-          onChunk(data);
-        }
-      });
+  getDefaultVoiceId(): string {
+    return this.defaultVoiceId;
+  }
 
-      ws.on('error', (error) => {
-        if (!resolved) {
-          reject(error);
-        }
-      });
+  getDefaultModelId(): string {
+    return this.defaultModelId;
+  }
 
-      ws.on('close', () => {
-        if (!resolved) {
-          resolve();
-        }
-      });
-    });
+  setDefaultVoice(voiceId: string) {
+    this.defaultVoiceId = voiceId;
+  }
+
+  setDefaultModel(modelId: string) {
+    this.defaultModelId = modelId;
   }
 }
 

@@ -243,6 +243,140 @@ export const webhookEndpoints = pgTable("webhook_endpoints", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// AI Agents - Multi-modal assistants that handle conversations
+export const agents = pgTable("agents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
+  departmentId: uuid("department_id").references(() => departments.id),
+  teamId: uuid("team_id").references(() => teams.id),
+  name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  persona: text("persona"), // System prompt / personality
+  instructions: text("instructions"), // Specific behavioral instructions
+  capabilities: jsonb("capabilities").$type<{
+    canTransfer: boolean;
+    canTriggerWorkflows: boolean;
+    canAccessKnowledge: boolean;
+    maxConcurrentConversations: number;
+  }>(),
+  voiceConfig: jsonb("voice_config").$type<{
+    voiceId: string;
+    modelId: string;
+    stability: number;
+    similarityBoost: number;
+  }>(),
+  avatarConfig: jsonb("avatar_config").$type<{
+    replicaId: string;
+    personaId: string;
+  }>(),
+  status: varchar("status", { length: 50 }).default("active"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+  index("agents_workspace_idx").on(table.workspaceId),
+  index("agents_department_idx").on(table.departmentId),
+  index("agents_team_idx").on(table.teamId),
+]);
+
+// Agent Modalities - Enable/disable channels per agent
+export const agentModalities = pgTable("agent_modalities", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agentId: uuid("agent_id").references(() => agents.id).notNull(),
+  modality: varchar("modality", { length: 50 }).notNull(), // 'text', 'voice', 'avatar'
+  enabled: boolean("enabled").default(true),
+  config: jsonb("config"), // Modality-specific configuration
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("agent_modalities_agent_idx").on(table.agentId),
+]);
+
+// Agent Channels - Specific channel configurations
+export const agentChannels = pgTable("agent_channels", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agentId: uuid("agent_id").references(() => agents.id).notNull(),
+  channel: varchar("channel", { length: 50 }).notNull(), // 'email', 'sms', 'whatsapp', 'webchat', 'voice', 'avatar'
+  enabled: boolean("enabled").default(true),
+  config: jsonb("config").$type<{
+    greeting?: string;
+    farewell?: string;
+    maxResponseLength?: number;
+    responseDelay?: number;
+  }>(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("agent_channels_agent_idx").on(table.agentId),
+]);
+
+// Agent Knowledge Links - Connect agents to knowledge bases
+export const agentKnowledgeLinks = pgTable("agent_knowledge_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agentId: uuid("agent_id").references(() => agents.id).notNull(),
+  knowledgeSourceId: uuid("knowledge_source_id").references(() => knowledgeSources.id).notNull(),
+  scope: varchar("scope", { length: 50 }).default("agent"), // 'global', 'agent'
+  priority: integer("priority").default(0), // Higher priority sources are searched first
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("agent_knowledge_links_agent_idx").on(table.agentId),
+]);
+
+// Agent Workflow Triggers - Define when agents trigger workflows
+export const agentWorkflowTriggers = pgTable("agent_workflow_triggers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agentId: uuid("agent_id").references(() => agents.id).notNull(),
+  workflowId: uuid("workflow_id").references(() => workflows.id).notNull(),
+  triggerType: varchar("trigger_type", { length: 50 }).notNull(), // 'intent', 'keyword', 'sentiment', 'manual'
+  condition: jsonb("condition").$type<{
+    keywords?: string[];
+    intents?: string[];
+    sentimentThreshold?: number;
+  }>(),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("agent_workflow_triggers_agent_idx").on(table.agentId),
+]);
+
+// Agent Assignments - Track which agent owns each conversation
+export const agentAssignments = pgTable("agent_assignments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  conversationId: uuid("conversation_id").references(() => conversations.id).notNull(),
+  agentId: uuid("agent_id").references(() => agents.id).notNull(),
+  status: varchar("status", { length: 50 }).default("active"), // 'active', 'pending_handoff', 'completed', 'escalated'
+  handedOffFromAgentId: uuid("handed_off_from_agent_id").references(() => agents.id),
+  handoffReason: text("handoff_reason"),
+  contextSnapshot: jsonb("context_snapshot"), // Store conversation context at handoff
+  assignedAt: timestamp("assigned_at").defaultNow(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("agent_assignments_conversation_idx").on(table.conversationId),
+  index("agent_assignments_agent_idx").on(table.agentId),
+  index("agent_assignments_status_idx").on(table.status),
+]);
+
+// Agent Handoff Log - Audit trail for agent transfers
+export const agentHandoffLog = pgTable("agent_handoff_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  conversationId: uuid("conversation_id").references(() => conversations.id).notNull(),
+  fromAgentId: uuid("from_agent_id").references(() => agents.id),
+  toAgentId: uuid("to_agent_id").references(() => agents.id).notNull(),
+  reason: text("reason"),
+  triggeredBy: varchar("triggered_by", { length: 50 }), // 'auto', 'manual', 'escalation'
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("agent_handoff_log_conversation_idx").on(table.conversationId),
+]);
+
+// Global Knowledge Sources - Mark knowledge as global for all agents
+export const globalKnowledgeSources = pgTable("global_knowledge_sources", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
+  knowledgeSourceId: uuid("knowledge_source_id").references(() => knowledgeSources.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("global_knowledge_workspace_idx").on(table.workspaceId),
+]);
+
 export const accountsRelations = relations(accounts, ({ many }) => ({
   workspaces: many(workspaces),
   users: many(users),
@@ -374,6 +508,52 @@ export const channelCredentialsRelations = relations(channelCredentials, ({ one 
   workspace: one(workspaces, { fields: [channelCredentials.workspaceId], references: [workspaces.id] }),
 }));
 
+export const agentsRelations = relations(agents, ({ one, many }) => ({
+  workspace: one(workspaces, { fields: [agents.workspaceId], references: [workspaces.id] }),
+  department: one(departments, { fields: [agents.departmentId], references: [departments.id] }),
+  team: one(teams, { fields: [agents.teamId], references: [teams.id] }),
+  modalities: many(agentModalities),
+  channels: many(agentChannels),
+  knowledgeLinks: many(agentKnowledgeLinks),
+  workflowTriggers: many(agentWorkflowTriggers),
+  assignments: many(agentAssignments),
+}));
+
+export const agentModalitiesRelations = relations(agentModalities, ({ one }) => ({
+  agent: one(agents, { fields: [agentModalities.agentId], references: [agents.id] }),
+}));
+
+export const agentChannelsRelations = relations(agentChannels, ({ one }) => ({
+  agent: one(agents, { fields: [agentChannels.agentId], references: [agents.id] }),
+}));
+
+export const agentKnowledgeLinksRelations = relations(agentKnowledgeLinks, ({ one }) => ({
+  agent: one(agents, { fields: [agentKnowledgeLinks.agentId], references: [agents.id] }),
+  knowledgeSource: one(knowledgeSources, { fields: [agentKnowledgeLinks.knowledgeSourceId], references: [knowledgeSources.id] }),
+}));
+
+export const agentWorkflowTriggersRelations = relations(agentWorkflowTriggers, ({ one }) => ({
+  agent: one(agents, { fields: [agentWorkflowTriggers.agentId], references: [agents.id] }),
+  workflow: one(workflows, { fields: [agentWorkflowTriggers.workflowId], references: [workflows.id] }),
+}));
+
+export const agentAssignmentsRelations = relations(agentAssignments, ({ one }) => ({
+  conversation: one(conversations, { fields: [agentAssignments.conversationId], references: [conversations.id] }),
+  agent: one(agents, { fields: [agentAssignments.agentId], references: [agents.id] }),
+  handedOffFromAgent: one(agents, { fields: [agentAssignments.handedOffFromAgentId], references: [agents.id] }),
+}));
+
+export const agentHandoffLogRelations = relations(agentHandoffLog, ({ one }) => ({
+  conversation: one(conversations, { fields: [agentHandoffLog.conversationId], references: [conversations.id] }),
+  fromAgent: one(agents, { fields: [agentHandoffLog.fromAgentId], references: [agents.id] }),
+  toAgent: one(agents, { fields: [agentHandoffLog.toAgentId], references: [agents.id] }),
+}));
+
+export const globalKnowledgeSourcesRelations = relations(globalKnowledgeSources, ({ one }) => ({
+  workspace: one(workspaces, { fields: [globalKnowledgeSources.workspaceId], references: [workspaces.id] }),
+  knowledgeSource: one(knowledgeSources, { fields: [globalKnowledgeSources.knowledgeSourceId], references: [knowledgeSources.id] }),
+}));
+
 export type Account = typeof accounts.$inferSelect;
 export type InsertAccount = typeof accounts.$inferInsert;
 export type Workspace = typeof workspaces.$inferSelect;
@@ -406,3 +586,19 @@ export type ContactList = typeof contactLists.$inferSelect;
 export type InsertContactList = typeof contactLists.$inferInsert;
 export type ChannelCredential = typeof channelCredentials.$inferSelect;
 export type InsertChannelCredential = typeof channelCredentials.$inferInsert;
+export type Agent = typeof agents.$inferSelect;
+export type InsertAgent = typeof agents.$inferInsert;
+export type AgentModality = typeof agentModalities.$inferSelect;
+export type InsertAgentModality = typeof agentModalities.$inferInsert;
+export type AgentChannel = typeof agentChannels.$inferSelect;
+export type InsertAgentChannel = typeof agentChannels.$inferInsert;
+export type AgentKnowledgeLink = typeof agentKnowledgeLinks.$inferSelect;
+export type InsertAgentKnowledgeLink = typeof agentKnowledgeLinks.$inferInsert;
+export type AgentWorkflowTrigger = typeof agentWorkflowTriggers.$inferSelect;
+export type InsertAgentWorkflowTrigger = typeof agentWorkflowTriggers.$inferInsert;
+export type AgentAssignment = typeof agentAssignments.$inferSelect;
+export type InsertAgentAssignment = typeof agentAssignments.$inferInsert;
+export type AgentHandoffLog = typeof agentHandoffLog.$inferSelect;
+export type InsertAgentHandoffLog = typeof agentHandoffLog.$inferInsert;
+export type GlobalKnowledgeSource = typeof globalKnowledgeSources.$inferSelect;
+export type InsertGlobalKnowledgeSource = typeof globalKnowledgeSources.$inferInsert;
