@@ -1,16 +1,17 @@
 # Lucidis Platform
 
 ## Overview
-Lucidis is an AI-powered citizen relationship management platform built for government and education. It provides unified inbox communication, task management, form building, workflow automation, and AI-powered voice/avatar agents.
+Lucidis is an AI-powered citizen relationship management platform built for government and education. It provides unified inbox communication, task management, form building, workflow automation, and multi-modal AI agents (text, voice, avatar).
 
 ## Current State
-- **Phase**: ElevenLabs + Tavus Integration Complete
+- **Phase**: Agent Management System Complete
 - **Backend**: Node.js/Express server with JWT authentication, multi-tenant security
-- **Database**: PostgreSQL with Drizzle ORM
+- **Database**: PostgreSQL with Drizzle ORM and pgvector for embeddings
 - **Frontend**: React with real backend API integration
 - **Real-time**: Socket.io for live updates with auth
-- **Voice AI**: ElevenLabs TTS/STT integrated
+- **Voice AI**: ElevenLabs Flash v2.5 for TTS/STT
 - **Avatar AI**: Tavus CVI integration for video avatar conversations
+- **RAG**: OpenAI embeddings with pgvector semantic search
 
 ## Architecture
 
@@ -24,103 +25,128 @@ AppOwner (Lucidis)
                           └── User
 ```
 
+### Agent System
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     LUCIDIS UNIFIED INBOX                       │
+│  ┌─────────────────────────────────────────────────────────┐   │
+│  │        Agent Orchestrator + RAG Knowledge Pipeline       │   │
+│  └─────────────────────────────────────────────────────────┘   │
+│                              ▲                                  │
+│  ┌──────────┬──────────┬─────┴────┬──────────┬──────────────┐  │
+│  │  Email   │   SMS    │ WhatsApp │  Voice   │    Avatar    │  │
+│  │ Adapter  │ Adapter  │ Adapter  │ Adapter  │    Adapter   │  │
+│  └────┬─────┴────┬─────┴────┬─────┴────┬─────┴──────┬───────┘  │
+└───────┼──────────┼──────────┼──────────┼────────────┼──────────┘
+        ▼          ▼          ▼          ▼            ▼
+   ┌─────────┐ ┌────────┐ ┌────────┐ ┌──────────┐ ┌──────────┐
+   │SendGrid │ │ Twilio │ │ Twilio │ │ElevenLabs│ │  Tavus   │
+   └─────────┘ └────────┘ └────────┘ └──────────┘ └──────────┘
+```
+
 ### Tech Stack
 - **Backend**: Express.js, TypeScript
-- **Database**: PostgreSQL (Neon), Drizzle ORM
-- **Frontend**: React, Vite, TailwindCSS (CDN)
+- **Database**: PostgreSQL (Neon), Drizzle ORM, pgvector
+- **Frontend**: React, Vite, TailwindCSS
 - **Real-time**: Socket.io
 - **Auth**: JWT with bcrypt password hashing
 - **Voice AI**: ElevenLabs Flash v2.5 (TTS/STT)
 - **Avatar AI**: Tavus CVI (Real-time video conversations)
+- **RAG**: OpenAI text-embedding-3-small + GPT-5
+- **Channels**: Twilio (SMS/WhatsApp), SendGrid (Email)
 
 ### Key Files
 - `server/index.ts` - Main backend server with API endpoints
 - `server/services/elevenlabs.ts` - ElevenLabs voice AI service
 - `server/services/tavus.ts` - Tavus AI Avatar service
+- `server/services/rag.ts` - RAG pipeline with embeddings
+- `server/services/agentOrchestrator.ts` - Multi-modal agent management
+- `server/services/channels/` - Channel adapters (SMS, Email, WhatsApp, Voice, Avatar)
 - `server/db.ts` - Database connection
 - `shared/schema.ts` - Drizzle database schema
-- `index.tsx` - React frontend with voice and avatar controls
-- `client/src/hooks/useWorkspaceData.ts` - Data fetching hooks
-- `client/src/hooks/useVoice.ts` - Voice controls hook
-- `client/src/hooks/useAvatar.ts` - Avatar controls hook
-- `client/src/components/AvatarModal.tsx` - AI Avatar conversation modal
-- `client/src/context/AuthContext.tsx` - Authentication context
-- `vite.config.ts` - Vite configuration with proxy to backend
+- `client/src/` - React frontend components
 
 ### API Endpoints
+
 **Auth**
 - `POST /api/auth/register` - Create new user/account
 - `POST /api/auth/login` - Authenticate user
 - `GET /api/auth/me` - Get current user
 
-**Contacts**
-- `GET /api/workspaces/:id/contacts` - Get workspace contacts
-- `POST /api/workspaces/:id/contacts` - Create contact
-- `PATCH /api/contacts/:id` - Update contact
-- `DELETE /api/contacts/:id` - Delete contact
-- `GET /api/workspaces/:id/contacts/search` - Search contacts
+**Contacts & Conversations**
+- `GET/POST /api/workspaces/:id/contacts` - Manage contacts
+- `GET/POST /api/workspaces/:id/conversations` - Manage conversations
+- `GET/POST /api/conversations/:id/messages` - Manage messages
 
-**Conversations**
-- `GET /api/workspaces/:id/conversations` - Get conversations (with filtering)
-- `POST /api/workspaces/:id/conversations` - Create conversation
-- `PATCH /api/conversations/:id` - Update conversation
-- `GET /api/conversations/:id/messages` - Get messages
-- `POST /api/conversations/:id/messages` - Send message
+**Agent Management**
+- `GET /api/workspaces/:id/agents` - List agents
+- `POST /api/workspaces/:id/agents` - Create agent
+- `GET /api/workspaces/:id/agents/:agentId` - Get agent details
+- `PATCH /api/workspaces/:id/agents/:agentId` - Update agent
+- `DELETE /api/workspaces/:id/agents/:agentId` - Delete agent
+- `POST /api/workspaces/:id/agents/:agentId/modalities/:mod/toggle` - Toggle modality
+- `POST /api/workspaces/:id/agents/:agentId/channels/:ch/toggle` - Toggle channel
+- `POST /api/workspaces/:id/agents/:agentId/knowledge` - Link knowledge
+- `POST /api/workspaces/:id/agents/:agentId/workflows` - Link workflow
+- `POST /api/workspaces/:id/conversations/:cid/assign-agent` - Assign agent
+- `POST /api/workspaces/:id/conversations/:cid/handoff` - Handoff to another agent
 
-**Tasks, Forms, Workflows**
-- `GET/POST /api/workspaces/:id/tasks`
-- `PATCH /api/tasks/:id`
-- `GET/POST /api/workspaces/:id/forms`
-- `GET/POST /api/workspaces/:id/workflows`
+**Knowledge Base (RAG)**
+- `GET /api/workspaces/:id/knowledge` - List knowledge sources
+- `POST /api/workspaces/:id/knowledge` - Ingest document
+- `POST /api/workspaces/:id/knowledge/search` - Semantic search
+- `GET /api/workspaces/:id/knowledge/global` - List global knowledge
+- `POST /api/workspaces/:id/knowledge/global` - Set as global
+- `POST /api/workspaces/:id/ai/generate` - Generate RAG response
 
 **Voice AI**
-- `GET /api/voice/voices` - List available ElevenLabs voices
+- `GET /api/voice/voices` - List ElevenLabs voices
 - `POST /api/voice/tts` - Text-to-speech
 - `POST /api/voice/stt` - Speech-to-text
 
-**Avatar AI (Tavus)** - Workspace-scoped for tenant isolation
-- `GET /api/workspaces/:id/avatar/replicas` - List available avatar replicas
-- `GET /api/workspaces/:id/avatar/personas` - List available personas
-- `POST /api/workspaces/:id/avatar/conversations` - Start avatar conversation
-- `GET /api/workspaces/:id/avatar/conversations` - List conversations
-- `GET /api/workspaces/:id/avatar/conversations/:cid` - Get conversation details
-- `POST /api/workspaces/:id/avatar/conversations/:cid/end` - End conversation
-
-**Knowledge Base (RAG)** - AI-powered knowledge retrieval
-- `GET /api/workspaces/:id/knowledge` - List knowledge sources
-- `POST /api/workspaces/:id/knowledge` - Ingest new document (auto-chunks and embeds)
-- `DELETE /api/workspaces/:id/knowledge/:sourceId` - Delete knowledge source
-- `POST /api/workspaces/:id/knowledge/:sourceId/reindex` - Reindex source
-- `POST /api/workspaces/:id/knowledge/search` - Semantic search over knowledge
-- `POST /api/workspaces/:id/ai/generate` - Generate RAG-powered AI response
+**Avatar AI (Tavus)**
+- `GET /api/workspaces/:id/avatar/replicas` - List replicas
+- `POST /api/workspaces/:id/avatar/conversations` - Start conversation
 
 ### Environment Variables
 - `DATABASE_URL` - PostgreSQL connection string
 - `JWT_SECRET` - Secret for JWT token signing
 - `ELEVENLABS_API_KEY` - ElevenLabs API key for voice AI
-- `TAVUS_API_KEY` - Tavus API key for AI avatar conversations
-- `OPENAI_API_KEY` - OpenAI API key for RAG embeddings and response generation
+- `TAVUS_API_KEY` - Tavus API key for AI avatar
+- `OPENAI_API_KEY` - OpenAI API key for RAG
+- `TWILIO_ACCOUNT_SID` - Twilio account SID
+- `TWILIO_AUTH_TOKEN` - Twilio auth token
+- `TWILIO_PHONE_NUMBER` - Twilio phone number for SMS
+- `TWILIO_WHATSAPP_NUMBER` - Twilio WhatsApp number
+- `SENDGRID_API_KEY` - SendGrid API key
+- `SENDGRID_FROM_EMAIL` - SendGrid sender email
 
 ### Security
 - JWT authentication on all protected routes
 - Tenant isolation via user_workspaces join table
-- Workspace access verification on all data endpoints
-- Whitelisted field updates to prevent data contamination
+- Workspace-scoped agent assignments
+- Knowledge chunks scoped by workspaceId
 - Socket.io authentication with JWT
 
 ## Completed Work
 1. Multi-tenant infrastructure with proper security
-2. Frontend-backend integration (replaced mock data)
+2. Frontend-backend integration
 3. Unified inbox with real-time WebSocket updates
 4. ElevenLabs voice integration (TTS/STT)
-5. Tavus AI Avatar integration with workspace scoping
-6. RAG pipeline with pgvector embeddings and OpenAI
+5. Tavus AI Avatar integration
+6. RAG pipeline with pgvector embeddings
+7. Multi-modal Agent system with:
+   - Agent CRUD operations
+   - Modality/Channel toggles
+   - Knowledge base linking (global + agent-specific)
+   - Workflow trigger configuration
+   - Agent-to-agent handoffs
+8. Channel adapters (SMS, Email, WhatsApp, Voice, Avatar, WebChat)
 
-## Remaining Work (PRD v3.1)
-1. Communication channels (Twilio SMS/Voice, Email)
-2. Form/workflow execution engine
-3. Stripe billing integration
-4. Production: Tailwind build, error tracking, caching
+## Remaining Work
+1. Agent Management UI in frontend
+2. Workflow trigger execution engine
+3. Production build (Tailwind, error tracking)
 
 ## Running the App
 ```bash
@@ -134,3 +160,6 @@ npm run db:push    # Push schema changes to database
 ## User Preferences
 - Use ElevenLabs for voice/text modalities
 - Use Tavus for AI Avatar modality
+- Use OpenAI for RAG embeddings and response generation
+- Multi-modal agents enabled by default (text, voice, avatar)
+- Global knowledge bases apply to all agents
