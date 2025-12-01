@@ -86,11 +86,20 @@ AppOwner (Lucidis)
 - `GET /api/workspaces/:id/avatar/conversations/:cid` - Get conversation details
 - `POST /api/workspaces/:id/avatar/conversations/:cid/end` - End conversation
 
+**Knowledge Base (RAG)** - AI-powered knowledge retrieval
+- `GET /api/workspaces/:id/knowledge` - List knowledge sources
+- `POST /api/workspaces/:id/knowledge` - Ingest new document (auto-chunks and embeds)
+- `DELETE /api/workspaces/:id/knowledge/:sourceId` - Delete knowledge source
+- `POST /api/workspaces/:id/knowledge/:sourceId/reindex` - Reindex source
+- `POST /api/workspaces/:id/knowledge/search` - Semantic search over knowledge
+- `POST /api/workspaces/:id/ai/generate` - Generate RAG-powered AI response
+
 ### Environment Variables
 - `DATABASE_URL` - PostgreSQL connection string
 - `JWT_SECRET` - Secret for JWT token signing
 - `ELEVENLABS_API_KEY` - ElevenLabs API key for voice AI
 - `TAVUS_API_KEY` - Tavus API key for AI avatar conversations
+- `OPENAI_API_KEY` - OpenAI API key for RAG embeddings and response generation
 
 ### Security
 - JWT authentication on all protected routes
@@ -104,14 +113,14 @@ AppOwner (Lucidis)
 2. Frontend-backend integration (replaced mock data)
 3. Unified inbox with real-time WebSocket updates
 4. ElevenLabs voice integration (TTS/STT)
+5. Tavus AI Avatar integration with workspace scoping
+6. RAG pipeline with pgvector embeddings and OpenAI
 
 ## Remaining Work (PRD v3.1)
-1. Integrate Tavus for AI Avatar modality
-2. Build RAG pipeline with vector embeddings
-3. Communication channels (Twilio SMS/Voice, Email)
-4. Form/workflow execution engine
-5. Stripe billing integration
-6. Production: Tailwind build, error tracking, caching
+1. Communication channels (Twilio SMS/Voice, Email)
+2. Form/workflow execution engine
+3. Stripe billing integration
+4. Production: Tailwind build, error tracking, caching
 
 ## Running the App
 ```bash

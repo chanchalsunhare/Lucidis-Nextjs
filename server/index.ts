@@ -11,6 +11,9 @@ import {
 import { eq, desc, and, inArray } from "drizzle-orm";
 import { elevenlabsService } from './services/elevenlabs';
 import { tavusService } from './services/tavus';
+import { ragService } from './services/rag';
+
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 
 const app = express();
 const httpServer = createServer(app);
@@ -30,6 +33,10 @@ if (!ELEVENLABS_API_KEY) {
 
 if (!TAVUS_API_KEY) {
   console.warn("WARNING: TAVUS_API_KEY not configured - avatar features will be disabled");
+}
+
+if (!OPENAI_API_KEY) {
+  console.warn("WARNING: OPENAI_API_KEY not configured - RAG and AI features will be disabled");
 }
 
 const io = new Server(httpServer, {
@@ -783,6 +790,112 @@ app.post("/api/workspaces/:workspaceId/avatar/conversations/:conversationId/end"
   } catch (error) {
     console.error("End avatar conversation error:", error);
     res.status(500).json({ error: "Failed to end avatar conversation" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/knowledge", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const sources = await ragService.getKnowledgeSources(workspaceId);
+    res.json(sources);
+  } catch (error) {
+    console.error("List knowledge sources error:", error);
+    res.status(500).json({ error: "Failed to list knowledge sources" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/knowledge", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!OPENAI_API_KEY) {
+      return res.status(503).json({ error: "AI features not configured" });
+    }
+    const { workspaceId } = req.params;
+    const { name, type, content } = req.body;
+    
+    if (!name || !type || !content) {
+      return res.status(400).json({ error: "Name, type, and content are required" });
+    }
+    
+    const result = await ragService.ingestDocument({
+      id: '',
+      name,
+      type,
+      content,
+      workspaceId,
+    });
+    
+    io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
+    res.status(201).json(result);
+  } catch (error) {
+    console.error("Ingest knowledge error:", error);
+    res.status(500).json({ error: "Failed to ingest knowledge document" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/knowledge/:sourceId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, sourceId } = req.params;
+    await ragService.deleteKnowledgeSource(sourceId, workspaceId);
+    io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Delete knowledge source error:", error);
+    res.status(500).json({ error: "Failed to delete knowledge source" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/knowledge/:sourceId/reindex", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!OPENAI_API_KEY) {
+      return res.status(503).json({ error: "AI features not configured" });
+    }
+    const { workspaceId, sourceId } = req.params;
+    const result = await ragService.reindexSource(sourceId, workspaceId);
+    io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
+    res.json(result);
+  } catch (error) {
+    console.error("Reindex knowledge source error:", error);
+    res.status(500).json({ error: "Failed to reindex knowledge source" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/knowledge/search", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!OPENAI_API_KEY) {
+      return res.status(503).json({ error: "AI features not configured" });
+    }
+    const { workspaceId } = req.params;
+    const { query, topK } = req.body;
+    
+    if (!query) {
+      return res.status(400).json({ error: "Query is required" });
+    }
+    
+    const results = await ragService.searchKnowledge(workspaceId, query, topK || 5);
+    res.json(results);
+  } catch (error) {
+    console.error("Search knowledge error:", error);
+    res.status(500).json({ error: "Failed to search knowledge" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/ai/generate", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!OPENAI_API_KEY) {
+      return res.status(503).json({ error: "AI features not configured" });
+    }
+    const { workspaceId } = req.params;
+    const { query, conversationId } = req.body;
+    
+    if (!query) {
+      return res.status(400).json({ error: "Query is required" });
+    }
+    
+    const response = await ragService.generateRAGResponse(workspaceId, query, conversationId);
+    res.json(response);
+  } catch (error) {
+    console.error("Generate AI response error:", error);
+    res.status(500).json({ error: "Failed to generate AI response" });
   }
 });
 

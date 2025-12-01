@@ -195,7 +195,44 @@ class ApiClient {
   }
 
   async getKnowledgeSources(workspaceId: string) {
-    return this.request<KnowledgeSource[]>(`/workspaces/${workspaceId}/knowledge-sources`);
+    return this.request<KnowledgeSource[]>(`/workspaces/${workspaceId}/knowledge`);
+  }
+
+  async createKnowledgeSource(workspaceId: string, data: {
+    name: string;
+    type: 'document' | 'url' | 'faq' | 'policy';
+    content: string;
+  }) {
+    return this.request<{ sourceId: string; chunkCount: number }>(`/workspaces/${workspaceId}/knowledge`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async deleteKnowledgeSource(workspaceId: string, sourceId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/knowledge/${sourceId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async reindexKnowledgeSource(workspaceId: string, sourceId: string) {
+    return this.request<{ success: boolean; chunkCount: number }>(`/workspaces/${workspaceId}/knowledge/${sourceId}/reindex`, {
+      method: 'POST',
+    });
+  }
+
+  async searchKnowledge(workspaceId: string, query: string, topK?: number) {
+    return this.request<SearchResult[]>(`/workspaces/${workspaceId}/knowledge/search`, {
+      method: 'POST',
+      body: { query, topK },
+    });
+  }
+
+  async generateAIResponse(workspaceId: string, query: string, conversationId?: string) {
+    return this.request<RAGResponse>(`/workspaces/${workspaceId}/ai/generate`, {
+      method: 'POST',
+      body: { query, conversationId },
+    });
   }
 
   async getCampaigns(workspaceId: string) {
@@ -283,6 +320,24 @@ class ApiClient {
       method: 'POST',
     });
   }
+}
+
+export interface SearchResult {
+  chunkId: string;
+  sourceId: string;
+  sourceName: string;
+  content: string;
+  similarity: number;
+}
+
+export interface RAGResponse {
+  answer: string;
+  sources: Array<{
+    sourceId: string;
+    sourceName: string;
+    excerpt: string;
+  }>;
+  confidence: number;
 }
 
 export interface AvatarReplica {

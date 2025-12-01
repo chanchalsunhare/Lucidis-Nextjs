@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, jsonb, integer, boolean, real, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, jsonb, integer, boolean, real, primaryKey, vector, index } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
 export const accounts = pgTable("accounts", {
@@ -166,11 +166,15 @@ export const knowledgeSources = pgTable("knowledge_sources", {
 export const knowledgeChunks = pgTable("knowledge_chunks", {
   id: uuid("id").primaryKey().defaultRandom(),
   sourceId: uuid("source_id").references(() => knowledgeSources.id).notNull(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
   content: text("content").notNull(),
-  embedding: text("embedding"),
+  embedding: vector("embedding", { dimensions: 1536 }),
   metadata: jsonb("metadata"),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => [
+  index("knowledge_chunks_embedding_idx").using("hnsw", table.embedding.op("vector_cosine_ops")),
+  index("knowledge_chunks_workspace_idx").on(table.workspaceId),
+]);
 
 export const campaigns = pgTable("campaigns", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -394,6 +398,8 @@ export type WorkflowRun = typeof workflowRuns.$inferSelect;
 export type InsertWorkflowRun = typeof workflowRuns.$inferInsert;
 export type KnowledgeSource = typeof knowledgeSources.$inferSelect;
 export type InsertKnowledgeSource = typeof knowledgeSources.$inferInsert;
+export type KnowledgeChunk = typeof knowledgeChunks.$inferSelect;
+export type InsertKnowledgeChunk = typeof knowledgeChunks.$inferInsert;
 export type Campaign = typeof campaigns.$inferSelect;
 export type InsertCampaign = typeof campaigns.$inferInsert;
 export type ContactList = typeof contactLists.$inferSelect;

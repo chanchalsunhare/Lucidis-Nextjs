@@ -76,13 +76,15 @@ import {
   Volume2,
   VolumeX,
   Radio,
-  Video
+  Video,
+  BookOpen
 } from "lucide-react";
 import { AuthProvider, useAuth } from './client/src/context/AuthContext';
 import { useContacts, useConversations, useTasks, useForms, useWorkflows, useMessages } from './client/src/hooks/useWorkspaceData';
 import { LoginPage } from './client/src/pages/LoginPage';
 import { useVoice } from './client/src/hooks/useVoice';
 import { AvatarModal } from './client/src/components/AvatarModal';
+import { KnowledgeView } from './client/src/components/KnowledgeView';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -693,6 +695,7 @@ const MainApp = () => {
     { id: 'lists', label: 'Lists', icon: ListIcon },
     { id: 'forms', label: 'Forms', icon: ClipboardList }, 
     { id: 'workflows', label: 'Workflows', icon: WorkflowIcon }, 
+    { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
     { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
     { id: 'organization', label: 'Organization', icon: Building },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -734,6 +737,7 @@ const MainApp = () => {
         {currentView === 'lists' && <ListsView />}
         {currentView === 'forms' && <FormsView />}
         {currentView === 'workflows' && <WorkflowsView />}
+        {currentView === 'knowledge' && <KnowledgeView workspaceId={currentWorkspace?.id || null} />}
         {currentView === 'campaigns' && <CampaignsView />}
         {currentView === 'organization' && <OrganizationView />}
         {currentView === 'settings' && <SettingsView />}
