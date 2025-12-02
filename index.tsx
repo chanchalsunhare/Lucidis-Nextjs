@@ -73,6 +73,7 @@ import {
 } from "lucide-react";
 import { AuthProvider, useAuth } from './client/src/context/AuthContext';
 import { useContacts, useConversations, useTasks, useForms, useWorkflows, useMessages } from './client/src/hooks/useWorkspaceData';
+import { WorkflowBuilder } from './client/src/components/WorkflowBuilder';
 import { LoginPage } from './client/src/pages/LoginPage';
 import { useVoice } from './client/src/hooks/useVoice';
 import { AvatarModal } from './client/src/components/AvatarModal';
@@ -1145,7 +1146,6 @@ const WorkflowsView = () => {
   if (isLoading) return <LoadingSpinner />;
 
   if (view === 'builder' && activeWf && workspaceId) {
-    const { WorkflowBuilder } = require('./client/src/components/WorkflowBuilder');
     return (
       <WorkflowBuilder
         workspaceId={workspaceId}
