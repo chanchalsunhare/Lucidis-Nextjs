@@ -6,7 +6,7 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { 
-  accounts, workspaces, users, userWorkspaces, contacts, conversations, messages, tasks, forms, workflows, knowledgeSources, campaigns, contactLists,
+  accounts, workspaces, users, userWorkspaces, contacts, conversations, messages, tasks, forms, workflows, workflowRuns, knowledgeSources, campaigns, contactLists,
   departments, teams, userDepartments, userTeams, invitations, activityLog, passwordResetTokens,
 } from "../shared/schema";
 import crypto from "crypto";
@@ -16,6 +16,7 @@ import { eq, desc, and, inArray } from "drizzle-orm";
 import { elevenlabsService } from './services/elevenlabs';
 import { tavusService } from './services/tavus';
 import { ragService } from './services/rag';
+import { workflowExecutor } from './services/workflowExecutor';
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 
@@ -1218,6 +1219,15 @@ app.post("/api/public/forms/:slug/submit", async (req: Request, res: Response) =
       .set({ submissionCount: (form.submissionCount || 0) + 1 })
       .where(eq(forms.id, form.id));
     
+    workflowExecutor.triggerByEvent(form.workspaceId, 'form_submission', {
+      formId: form.id,
+      formName: form.name,
+      submissionId: submission.id,
+      contactId,
+      data,
+      contactInfo,
+    }).catch(err => console.error('Workflow trigger error:', err));
+    
     const settings = form.settings as { successMessage?: string } | null;
     res.status(201).json({ 
       success: true, 
@@ -1251,6 +1261,100 @@ app.post("/api/workspaces/:workspaceId/workflows", authenticateToken, requireWor
   } catch (error) {
     console.error("Create workflow error:", error);
     res.status(500).json({ error: "Failed to create workflow" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/workflows/:workflowId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, workflowId } = req.params;
+    const [workflow] = await db.select().from(workflows).where(and(
+      eq(workflows.id, workflowId),
+      eq(workflows.workspaceId, workspaceId)
+    ));
+    if (!workflow) {
+      return res.status(404).json({ error: "Workflow not found" });
+    }
+    res.json(workflow);
+  } catch (error) {
+    console.error("Get workflow error:", error);
+    res.status(500).json({ error: "Failed to fetch workflow" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/workflows/:workflowId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, workflowId } = req.params;
+    const [workflow] = await db.update(workflows)
+      .set(req.body)
+      .where(and(
+        eq(workflows.id, workflowId),
+        eq(workflows.workspaceId, workspaceId)
+      ))
+      .returning();
+    if (!workflow) {
+      return res.status(404).json({ error: "Workflow not found" });
+    }
+    res.json(workflow);
+  } catch (error) {
+    console.error("Update workflow error:", error);
+    res.status(500).json({ error: "Failed to update workflow" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/workflows/:workflowId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, workflowId } = req.params;
+    await db.delete(workflowRuns).where(eq(workflowRuns.workflowId, workflowId));
+    await db.delete(workflows).where(and(
+      eq(workflows.id, workflowId),
+      eq(workflows.workspaceId, workspaceId)
+    ));
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Delete workflow error:", error);
+    res.status(500).json({ error: "Failed to delete workflow" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/workflows/:workflowId/trigger", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, workflowId } = req.params;
+    const { triggerData } = req.body;
+    const result = await workflowExecutor.triggerWorkflow(workflowId, 'manual', triggerData || {}, workspaceId);
+    res.json(result);
+  } catch (error) {
+    console.error("Trigger workflow error:", error);
+    res.status(500).json({ error: "Failed to trigger workflow" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/workflows/:workflowId/runs", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workflowId } = req.params;
+    const limit = parseInt(req.query.limit as string) || 50;
+    const runs = await workflowExecutor.getWorkflowRuns(workflowId, limit);
+    res.json(runs);
+  } catch (error) {
+    console.error("Get workflow runs error:", error);
+    res.status(500).json({ error: "Failed to fetch workflow runs" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/workflows/:workflowId/toggle", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, workflowId } = req.params;
+    const { active } = req.body;
+    const [workflow] = await db.update(workflows)
+      .set({ status: active ? 'active' : 'inactive' })
+      .where(and(
+        eq(workflows.id, workflowId),
+        eq(workflows.workspaceId, workspaceId)
+      ))
+      .returning();
+    res.json(workflow);
+  } catch (error) {
+    console.error("Toggle workflow error:", error);
+    res.status(500).json({ error: "Failed to toggle workflow" });
   }
 });
 
