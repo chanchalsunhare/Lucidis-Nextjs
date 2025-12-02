@@ -11,22 +11,60 @@ import { getChannelAdapter, ChannelType, ModalityType, InboundMessage, OutboundM
 import { elevenlabsService } from './elevenlabs';
 import { tavusService } from './tavus';
 
+export interface VoiceConfig {
+  voiceId: string;
+  modelId: string;
+  stability: number;
+  similarityBoost: number;
+  speed: number;
+  outputFormat: 'mp3_44100_128' | 'mp3_22050_32' | 'pcm_16000' | 'pcm_24000';
+  languageCode: string;
+  streamingEnabled: boolean;
+  sttEnabled: boolean;
+  sttLanguage: string;
+}
+
+export interface AvatarConfig {
+  replicaId: string;
+  personaId: string;
+  customGreeting: string;
+  conversationContext: string;
+  enableRecording: boolean;
+  maxDuration: number;
+  callbackUrl: string;
+  testMode: boolean;
+}
+
+export interface ChannelConfig {
+  greeting?: string;
+  farewell?: string;
+  maxResponseLength?: number;
+  responseDelay?: number;
+  senderId?: string;
+  fromName?: string;
+  signature?: string;
+  templateId?: string;
+  complianceFooter?: string;
+  autoReply?: boolean;
+  businessHoursOnly?: boolean;
+}
+
+export interface ProviderStatus {
+  provider: string;
+  configured: boolean;
+  healthy: boolean;
+  error?: string;
+  features?: string[];
+}
+
 export interface AgentConfig {
   id: string;
   workspaceId: string;
   name: string;
   persona: string | null;
   instructions: string | null;
-  voiceConfig: {
-    voiceId: string;
-    modelId: string;
-    stability: number;
-    similarityBoost: number;
-  } | null;
-  avatarConfig: {
-    replicaId: string;
-    personaId: string;
-  } | null;
+  voiceConfig: VoiceConfig | null;
+  avatarConfig: AvatarConfig | null;
   capabilities: {
     canTransfer: boolean;
     canTriggerWorkflows: boolean;
@@ -34,7 +72,7 @@ export interface AgentConfig {
     maxConcurrentConversations: number;
   } | null;
   modalities: Array<{ modality: string; enabled: boolean; config: unknown }>;
-  channels: Array<{ channel: string; enabled: boolean; config: unknown }>;
+  channels: Array<{ channel: string; enabled: boolean; config: ChannelConfig | null }>;
   knowledgeSources: Array<{ sourceId: string; sourceName: string; scope: string }>;
   workflowTriggers: Array<{ workflowId: string; triggerType: string; condition: unknown }>;
 }
@@ -475,6 +513,186 @@ class AgentOrchestrator {
       sourceId: s.sourceId,
       sourceName: s.sourceName || 'Unknown',
     }));
+  }
+
+  private providerStatusCache: Map<string, { status: ProviderStatus; timestamp: number }> = new Map();
+  private readonly CACHE_TTL = 60000;
+
+  async checkElevenLabsStatus(): Promise<ProviderStatus> {
+    const cached = this.providerStatusCache.get('elevenlabs');
+    if (cached && Date.now() - cached.timestamp < this.CACHE_TTL) {
+      return cached.status;
+    }
+
+    const status: ProviderStatus = {
+      provider: 'elevenlabs',
+      configured: elevenlabsService.isConfigured(),
+      healthy: false,
+      features: ['tts', 'stt', 'voice-cloning', 'streaming'],
+    };
+
+    if (status.configured) {
+      try {
+        const voices = await elevenlabsService.listVoices();
+        status.healthy = voices.length > 0;
+      } catch (err) {
+        status.healthy = false;
+        status.error = err instanceof Error ? err.message : 'Failed to connect to ElevenLabs';
+      }
+    } else {
+      status.error = 'ELEVENLABS_API_KEY not configured';
+    }
+
+    this.providerStatusCache.set('elevenlabs', { status, timestamp: Date.now() });
+    return status;
+  }
+
+  async checkTavusStatus(): Promise<ProviderStatus> {
+    const cached = this.providerStatusCache.get('tavus');
+    if (cached && Date.now() - cached.timestamp < this.CACHE_TTL) {
+      return cached.status;
+    }
+
+    const status: ProviderStatus = {
+      provider: 'tavus',
+      configured: tavusService.isConfigured(),
+      healthy: false,
+      features: ['video-avatar', 'real-time-conversation', 'recording'],
+    };
+
+    if (status.configured) {
+      try {
+        const replicas = await tavusService.listReplicas();
+        status.healthy = Array.isArray(replicas);
+      } catch (err) {
+        status.healthy = false;
+        status.error = err instanceof Error ? err.message : 'Failed to connect to Tavus';
+      }
+    } else {
+      status.error = 'TAVUS_API_KEY not configured';
+    }
+
+    this.providerStatusCache.set('tavus', { status, timestamp: Date.now() });
+    return status;
+  }
+
+  async getAllProviderStatus(): Promise<ProviderStatus[]> {
+    const [elevenlabs, tavus] = await Promise.all([
+      this.checkElevenLabsStatus(),
+      this.checkTavusStatus(),
+    ]);
+    return [elevenlabs, tavus];
+  }
+
+  async updateVoiceConfig(agentId: string, workspaceId: string, voiceConfig: Partial<VoiceConfig>): Promise<void> {
+    const [agent] = await db.select().from(agents).where(and(
+      eq(agents.id, agentId),
+      eq(agents.workspaceId, workspaceId)
+    ));
+
+    if (!agent) throw new Error('Agent not found');
+
+    const currentConfig = (agent.voiceConfig || {}) as Partial<VoiceConfig>;
+    const mergedConfig: VoiceConfig = {
+      voiceId: voiceConfig.voiceId ?? currentConfig.voiceId ?? elevenlabsService.getDefaultVoiceId(),
+      modelId: voiceConfig.modelId ?? currentConfig.modelId ?? elevenlabsService.getDefaultModelId(),
+      stability: voiceConfig.stability ?? currentConfig.stability ?? 0.5,
+      similarityBoost: voiceConfig.similarityBoost ?? currentConfig.similarityBoost ?? 0.75,
+      speed: voiceConfig.speed ?? currentConfig.speed ?? 1.0,
+      outputFormat: voiceConfig.outputFormat ?? currentConfig.outputFormat ?? 'mp3_44100_128',
+      languageCode: voiceConfig.languageCode ?? currentConfig.languageCode ?? 'en',
+      streamingEnabled: voiceConfig.streamingEnabled ?? currentConfig.streamingEnabled ?? true,
+      sttEnabled: voiceConfig.sttEnabled ?? currentConfig.sttEnabled ?? true,
+      sttLanguage: voiceConfig.sttLanguage ?? currentConfig.sttLanguage ?? 'en',
+    };
+
+    await db.update(agents)
+      .set({ voiceConfig: mergedConfig, updatedAt: new Date() })
+      .where(eq(agents.id, agentId));
+  }
+
+  async updateAvatarConfig(agentId: string, workspaceId: string, avatarConfig: Partial<AvatarConfig>): Promise<void> {
+    const [agent] = await db.select().from(agents).where(and(
+      eq(agents.id, agentId),
+      eq(agents.workspaceId, workspaceId)
+    ));
+
+    if (!agent) throw new Error('Agent not found');
+
+    const currentConfig = (agent.avatarConfig || {}) as Partial<AvatarConfig>;
+    const mergedConfig: AvatarConfig = {
+      replicaId: avatarConfig.replicaId ?? currentConfig.replicaId ?? '',
+      personaId: avatarConfig.personaId ?? currentConfig.personaId ?? '',
+      customGreeting: avatarConfig.customGreeting ?? currentConfig.customGreeting ?? '',
+      conversationContext: avatarConfig.conversationContext ?? currentConfig.conversationContext ?? '',
+      enableRecording: avatarConfig.enableRecording ?? currentConfig.enableRecording ?? false,
+      maxDuration: avatarConfig.maxDuration ?? currentConfig.maxDuration ?? 600,
+      callbackUrl: avatarConfig.callbackUrl ?? currentConfig.callbackUrl ?? '',
+      testMode: avatarConfig.testMode ?? currentConfig.testMode ?? false,
+    };
+
+    await db.update(agents)
+      .set({ avatarConfig: mergedConfig, updatedAt: new Date() })
+      .where(eq(agents.id, agentId));
+  }
+
+  async updateChannelConfig(agentId: string, channel: string, config: Partial<ChannelConfig>): Promise<void> {
+    const [existing] = await db.select().from(agentChannels).where(and(
+      eq(agentChannels.agentId, agentId),
+      eq(agentChannels.channel, channel)
+    ));
+
+    if (!existing) throw new Error('Channel not found for agent');
+
+    const currentConfig = (existing.config || {}) as Partial<ChannelConfig>;
+    const mergedConfig: ChannelConfig = {
+      greeting: config.greeting ?? currentConfig.greeting,
+      farewell: config.farewell ?? currentConfig.farewell,
+      maxResponseLength: config.maxResponseLength ?? currentConfig.maxResponseLength,
+      responseDelay: config.responseDelay ?? currentConfig.responseDelay,
+      senderId: config.senderId ?? currentConfig.senderId,
+      fromName: config.fromName ?? currentConfig.fromName,
+      signature: config.signature ?? currentConfig.signature,
+      templateId: config.templateId ?? currentConfig.templateId,
+      complianceFooter: config.complianceFooter ?? currentConfig.complianceFooter,
+      autoReply: config.autoReply ?? currentConfig.autoReply,
+      businessHoursOnly: config.businessHoursOnly ?? currentConfig.businessHoursOnly,
+    };
+
+    await db.update(agentChannels)
+      .set({ config: mergedConfig })
+      .where(and(
+        eq(agentChannels.agentId, agentId),
+        eq(agentChannels.channel, channel)
+      ));
+  }
+
+  getDefaultVoiceConfig(): VoiceConfig {
+    return {
+      voiceId: elevenlabsService.getDefaultVoiceId(),
+      modelId: elevenlabsService.getDefaultModelId(),
+      stability: 0.5,
+      similarityBoost: 0.75,
+      speed: 1.0,
+      outputFormat: 'mp3_44100_128',
+      languageCode: 'en',
+      streamingEnabled: true,
+      sttEnabled: true,
+      sttLanguage: 'en',
+    };
+  }
+
+  getDefaultAvatarConfig(): AvatarConfig {
+    return {
+      replicaId: '',
+      personaId: '',
+      customGreeting: '',
+      conversationContext: '',
+      enableRecording: false,
+      maxDuration: 600,
+      callbackUrl: '',
+      testMode: false,
+    };
   }
 }
 

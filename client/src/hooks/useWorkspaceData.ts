@@ -373,6 +373,42 @@ export function useAgents() {
     }
   };
 
+  const updateVoiceConfig = async (agentId: string, config: Record<string, unknown>): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.updateAgentVoiceConfig(currentWorkspace.id, agentId, config);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to update voice config';
+      return { error: errorMsg };
+    }
+  };
+
+  const updateAvatarConfig = async (agentId: string, config: Record<string, unknown>): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.updateAgentAvatarConfig(currentWorkspace.id, agentId, config);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to update avatar config';
+      return { error: errorMsg };
+    }
+  };
+
+  const updateChannelConfig = async (agentId: string, channel: string, config: Record<string, unknown>): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.updateAgentChannelConfig(currentWorkspace.id, agentId, channel, config);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to update channel config';
+      return { error: errorMsg };
+    }
+  };
+
   return { 
     agents, 
     isLoading, 
@@ -384,7 +420,11 @@ export function useAgents() {
     toggleModality, 
     toggleChannel,
     linkKnowledge,
-    unlinkKnowledge
+    unlinkKnowledge,
+    updateVoiceConfig,
+    updateAvatarConfig,
+    updateChannelConfig,
+    workspaceId: currentWorkspace?.id
   };
 }
 

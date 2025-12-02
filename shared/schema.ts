@@ -473,10 +473,22 @@ export const agents = pgTable("agents", {
     modelId: string;
     stability: number;
     similarityBoost: number;
+    speed: number;
+    outputFormat: 'mp3_44100_128' | 'mp3_22050_32' | 'pcm_16000' | 'pcm_24000';
+    languageCode: string;
+    streamingEnabled: boolean;
+    sttEnabled: boolean;
+    sttLanguage: string;
   }>(),
   avatarConfig: jsonb("avatar_config").$type<{
     replicaId: string;
     personaId: string;
+    customGreeting: string;
+    conversationContext: string;
+    enableRecording: boolean;
+    maxDuration: number;
+    callbackUrl: string;
+    testMode: boolean;
   }>(),
   status: varchar("status", { length: 50 }).default("active"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -493,7 +505,11 @@ export const agentModalities = pgTable("agent_modalities", {
   agentId: uuid("agent_id").references(() => agents.id).notNull(),
   modality: varchar("modality", { length: 50 }).notNull(), // 'text', 'voice', 'avatar'
   enabled: boolean("enabled").default(true),
-  config: jsonb("config"), // Modality-specific configuration
+  config: jsonb("config").$type<{
+    priority?: number;
+    fallbackModality?: string;
+    providerConfigOverride?: Record<string, unknown>;
+  }>(),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => [
   index("agent_modalities_agent_idx").on(table.agentId),
@@ -510,6 +526,13 @@ export const agentChannels = pgTable("agent_channels", {
     farewell?: string;
     maxResponseLength?: number;
     responseDelay?: number;
+    senderId?: string;
+    fromName?: string;
+    signature?: string;
+    templateId?: string;
+    complianceFooter?: string;
+    autoReply?: boolean;
+    businessHoursOnly?: boolean;
   }>(),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => [

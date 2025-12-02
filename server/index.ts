@@ -2204,6 +2204,61 @@ app.post("/api/workspaces/:workspaceId/conversations/:conversationId/handoff", a
   }
 });
 
+app.get("/api/providers/status", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const status = await agentOrchestrator.getAllProviderStatus();
+    res.json(status);
+  } catch (error) {
+    console.error("Get provider status error:", error);
+    res.status(500).json({ error: "Failed to get provider status" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/agents/:agentId/voice-config", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, agentId } = req.params;
+    await agentOrchestrator.updateVoiceConfig(agentId, workspaceId, req.body);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Update voice config error:", error);
+    res.status(500).json({ error: "Failed to update voice configuration" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/agents/:agentId/avatar-config", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, agentId } = req.params;
+    await agentOrchestrator.updateAvatarConfig(agentId, workspaceId, req.body);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Update avatar config error:", error);
+    res.status(500).json({ error: "Failed to update avatar configuration" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/agents/:agentId/channels/:channel", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { agentId, channel } = req.params;
+    await agentOrchestrator.updateChannelConfig(agentId, channel, req.body);
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Update channel config error:", error);
+    res.status(500).json({ error: "Failed to update channel configuration" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/agents/:agentId/defaults", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({
+      voiceConfig: agentOrchestrator.getDefaultVoiceConfig(),
+      avatarConfig: agentOrchestrator.getDefaultAvatarConfig(),
+    });
+  } catch (error) {
+    console.error("Get defaults error:", error);
+    res.status(500).json({ error: "Failed to get default configurations" });
+  }
+});
+
 app.get("/api/workspaces/:workspaceId/knowledge/global", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
   try {
     const { workspaceId } = req.params;

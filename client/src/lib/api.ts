@@ -693,6 +693,31 @@ class ApiClient {
     });
   }
 
+  async updateAgentVoiceConfig(workspaceId: string, agentId: string, config: Record<string, unknown>) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/voice-config`, {
+      method: 'PATCH',
+      body: config,
+    });
+  }
+
+  async updateAgentAvatarConfig(workspaceId: string, agentId: string, config: Record<string, unknown>) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/avatar-config`, {
+      method: 'PATCH',
+      body: config,
+    });
+  }
+
+  async updateAgentChannelConfig(workspaceId: string, agentId: string, channel: string, config: Record<string, unknown>) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/channels/${channel}`, {
+      method: 'PATCH',
+      body: config,
+    });
+  }
+
+  async getProviderStatus() {
+    return this.request<Array<{ name: string; status: string; message?: string }>>('/providers/status');
+  }
+
   async getGlobalKnowledge(workspaceId: string) {
     return this.request<GlobalKnowledgeSource[]>(`/workspaces/${workspaceId}/knowledge/global`);
   }

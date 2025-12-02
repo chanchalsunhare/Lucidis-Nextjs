@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Bot,
   Plus,
@@ -17,10 +17,60 @@ import {
   ChevronRight,
   Type,
   Mic,
-  User
+  User,
+  Volume2,
+  AlertTriangle,
+  CheckCircle,
+  Sliders
 } from 'lucide-react';
 import { useAgents, useKnowledgeSources, useWorkflows } from '../hooks/useWorkspaceData';
-import { Agent, KnowledgeSource } from '../lib/api';
+import { Agent, KnowledgeSource, api } from '../lib/api';
+
+interface VoiceConfig {
+  voiceId: string;
+  modelId: string;
+  stability: number;
+  similarityBoost: number;
+  speed: number;
+  outputFormat: string;
+  languageCode: string;
+  streamingEnabled: boolean;
+  sttEnabled: boolean;
+  sttLanguage: string;
+}
+
+interface AvatarConfig {
+  replicaId: string;
+  personaId: string;
+  customGreeting: string;
+  conversationContext: string;
+  enableRecording: boolean;
+  maxDuration: number;
+  callbackUrl: string;
+  testMode: boolean;
+}
+
+interface ChannelConfig {
+  greeting?: string;
+  farewell?: string;
+  maxResponseLength?: number;
+  responseDelay?: number;
+  senderId?: string;
+  fromName?: string;
+  signature?: string;
+  templateId?: string;
+  complianceFooter?: string;
+  autoReply?: boolean;
+  businessHoursOnly?: boolean;
+}
+
+interface ProviderStatus {
+  provider: string;
+  configured: boolean;
+  healthy: boolean;
+  error?: string;
+  features?: string[];
+}
 
 const MODALITIES = [
   { id: 'text', label: 'Text', icon: Type, description: 'Chat and messaging' },
@@ -262,7 +312,12 @@ interface ConfigureAgentModalProps {
   onLinkKnowledge: (knowledgeSourceId: string) => Promise<void>;
   onUnlinkKnowledge: (knowledgeSourceId: string) => Promise<void>;
   onUpdate: (data: { name?: string; description?: string; persona?: string; instructions?: string; status?: string }) => Promise<void>;
+  onUpdateVoiceConfig: (config: Partial<VoiceConfig>) => Promise<void>;
+  onUpdateAvatarConfig: (config: Partial<AvatarConfig>) => Promise<void>;
+  onUpdateChannelConfig: (channel: string, config: Partial<ChannelConfig>) => Promise<void>;
   knowledgeSources: KnowledgeSource[];
+  providerStatus: ProviderStatus[];
+  workspaceId: string;
 }
 
 const ConfigureAgentModal = ({
@@ -274,9 +329,14 @@ const ConfigureAgentModal = ({
   onLinkKnowledge,
   onUnlinkKnowledge,
   onUpdate,
+  onUpdateVoiceConfig,
+  onUpdateAvatarConfig,
+  onUpdateChannelConfig,
   knowledgeSources,
+  providerStatus,
+  workspaceId,
 }: ConfigureAgentModalProps) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'modalities' | 'channels' | 'knowledge'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'modalities' | 'voice' | 'avatar' | 'channels' | 'knowledge'>('general');
   const [name, setName] = useState(agent.name);
   const [description, setDescription] = useState(agent.description || '');
   const [persona, setPersona] = useState(agent.persona || '');
@@ -284,6 +344,13 @@ const ConfigureAgentModal = ({
   const [status, setStatus] = useState(agent.status);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  
+  const [voiceConfig, setVoiceConfig] = useState<Partial<VoiceConfig>>(agent.voiceConfig || {});
+  const [avatarConfig, setAvatarConfig] = useState<Partial<AvatarConfig>>(agent.avatarConfig || {});
+  const [selectedChannelConfig, setSelectedChannelConfig] = useState<{ channel: string; config: ChannelConfig } | null>(null);
+
+  const elevenLabsStatus = providerStatus.find(p => p.provider === 'elevenlabs');
+  const tavusStatus = providerStatus.find(p => p.provider === 'tavus');
 
   if (!isOpen) return null;
 
@@ -349,9 +416,49 @@ const ConfigureAgentModal = ({
   const tabs = [
     { id: 'general', label: 'General', icon: User },
     { id: 'modalities', label: 'Modalities', icon: Zap },
+    { id: 'voice', label: 'Voice', icon: Volume2 },
+    { id: 'avatar', label: 'Avatar', icon: Video },
     { id: 'channels', label: 'Channels', icon: Globe },
     { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
   ];
+
+  const handleSaveVoiceConfig = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      await onUpdateVoiceConfig(voiceConfig);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save voice configuration');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSaveAvatarConfig = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      await onUpdateAvatarConfig(avatarConfig);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save avatar configuration');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSaveChannelConfig = async () => {
+    if (!selectedChannelConfig) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      await onUpdateChannelConfig(selectedChannelConfig.channel, selectedChannelConfig.config);
+      setSelectedChannelConfig(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save channel configuration');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
@@ -499,10 +606,284 @@ const ConfigureAgentModal = ({
             </div>
           )}
           
+          {activeTab === 'voice' && (
+            <div className="space-y-6">
+              <div className={`p-4 rounded-xl ${elevenLabsStatus?.healthy ? 'bg-green-50 border border-green-200' : 'bg-yellow-50 border border-yellow-200'}`}>
+                <div className="flex items-center gap-3">
+                  {elevenLabsStatus?.healthy ? (
+                    <CheckCircle className="w-5 h-5 text-green-600" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5 text-yellow-600" />
+                  )}
+                  <div>
+                    <p className="font-medium text-gray-900">ElevenLabs {elevenLabsStatus?.healthy ? 'Connected' : 'Not Connected'}</p>
+                    <p className="text-sm text-gray-500">{elevenLabsStatus?.error || 'Voice AI provider for text-to-speech and speech-to-text'}</p>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Voice ID</label>
+                  <input
+                    type="text"
+                    value={voiceConfig.voiceId || ''}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, voiceId: e.target.value })}
+                    placeholder="EXAVITQu4vr4xnSDxMaL"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Model ID</label>
+                  <input
+                    type="text"
+                    value={voiceConfig.modelId || ''}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, modelId: e.target.value })}
+                    placeholder="eleven_flash_v2_5"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Stability ({(voiceConfig.stability || 0.5).toFixed(2)})</label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={voiceConfig.stability || 0.5}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, stability: parseFloat(e.target.value) })}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Similarity Boost ({(voiceConfig.similarityBoost || 0.75).toFixed(2)})</label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={voiceConfig.similarityBoost || 0.75}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, similarityBoost: parseFloat(e.target.value) })}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Speed ({(voiceConfig.speed || 1).toFixed(2)}x)</label>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="2"
+                    step="0.1"
+                    value={voiceConfig.speed || 1}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, speed: parseFloat(e.target.value) })}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Output Format</label>
+                  <select
+                    value={voiceConfig.outputFormat || 'mp3_44100_128'}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, outputFormat: e.target.value })}
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  >
+                    <option value="mp3_44100_128">MP3 (44.1kHz, 128kbps)</option>
+                    <option value="mp3_22050_32">MP3 (22kHz, 32kbps)</option>
+                    <option value="pcm_16000">PCM (16kHz)</option>
+                    <option value="pcm_24000">PCM (24kHz)</option>
+                  </select>
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">TTS Language</label>
+                  <select
+                    value={voiceConfig.languageCode || 'en'}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, languageCode: e.target.value })}
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  >
+                    <option value="en">English</option>
+                    <option value="es">Spanish</option>
+                    <option value="fr">French</option>
+                    <option value="de">German</option>
+                    <option value="zh">Chinese</option>
+                    <option value="ja">Japanese</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">STT Language</label>
+                  <select
+                    value={voiceConfig.sttLanguage || 'en'}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, sttLanguage: e.target.value })}
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  >
+                    <option value="en">English</option>
+                    <option value="es">Spanish</option>
+                    <option value="fr">French</option>
+                    <option value="de">German</option>
+                    <option value="zh">Chinese</option>
+                    <option value="ja">Japanese</option>
+                  </select>
+                </div>
+              </div>
+              
+              <div className="flex gap-6">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={voiceConfig.streamingEnabled !== false}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, streamingEnabled: e.target.checked })}
+                    className="rounded"
+                  />
+                  <span className="text-sm text-gray-700">Enable Streaming TTS</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={voiceConfig.sttEnabled !== false}
+                    onChange={e => setVoiceConfig({ ...voiceConfig, sttEnabled: e.target.checked })}
+                    className="rounded"
+                  />
+                  <span className="text-sm text-gray-700">Enable Speech-to-Text</span>
+                </label>
+              </div>
+              
+              <button
+                onClick={handleSaveVoiceConfig}
+                disabled={isLoading}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium disabled:opacity-50"
+              >
+                {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Save Voice Configuration
+              </button>
+            </div>
+          )}
+          
+          {activeTab === 'avatar' && (
+            <div className="space-y-6">
+              <div className={`p-4 rounded-xl ${tavusStatus?.healthy ? 'bg-green-50 border border-green-200' : 'bg-yellow-50 border border-yellow-200'}`}>
+                <div className="flex items-center gap-3">
+                  {tavusStatus?.healthy ? (
+                    <CheckCircle className="w-5 h-5 text-green-600" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5 text-yellow-600" />
+                  )}
+                  <div>
+                    <p className="font-medium text-gray-900">Tavus {tavusStatus?.healthy ? 'Connected' : 'Not Connected'}</p>
+                    <p className="text-sm text-gray-500">{tavusStatus?.error || 'AI Avatar provider for real-time video conversations'}</p>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Replica ID</label>
+                  <input
+                    type="text"
+                    value={avatarConfig.replicaId || ''}
+                    onChange={e => setAvatarConfig({ ...avatarConfig, replicaId: e.target.value })}
+                    placeholder="Enter Tavus Replica ID"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Persona ID</label>
+                  <input
+                    type="text"
+                    value={avatarConfig.personaId || ''}
+                    onChange={e => setAvatarConfig({ ...avatarConfig, personaId: e.target.value })}
+                    placeholder="Enter Tavus Persona ID"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Custom Greeting</label>
+                <textarea
+                  value={avatarConfig.customGreeting || ''}
+                  onChange={e => setAvatarConfig({ ...avatarConfig, customGreeting: e.target.value })}
+                  placeholder="Hello! How can I assist you today?"
+                  className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none h-20 resize-none"
+                />
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Conversation Context</label>
+                <textarea
+                  value={avatarConfig.conversationContext || ''}
+                  onChange={e => setAvatarConfig({ ...avatarConfig, conversationContext: e.target.value })}
+                  placeholder="Provide background context for the avatar conversation..."
+                  className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none h-24 resize-none"
+                />
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Max Duration (seconds)</label>
+                  <input
+                    type="number"
+                    min="60"
+                    max="3600"
+                    value={avatarConfig.maxDuration || 600}
+                    onChange={e => setAvatarConfig({ ...avatarConfig, maxDuration: parseInt(e.target.value) })}
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Callback URL</label>
+                  <input
+                    type="url"
+                    value={avatarConfig.callbackUrl || ''}
+                    onChange={e => setAvatarConfig({ ...avatarConfig, callbackUrl: e.target.value })}
+                    placeholder="https://..."
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+              
+              <div className="flex gap-6">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={avatarConfig.enableRecording || false}
+                    onChange={e => setAvatarConfig({ ...avatarConfig, enableRecording: e.target.checked })}
+                    className="rounded"
+                  />
+                  <span className="text-sm text-gray-700">Enable Recording</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={avatarConfig.testMode || false}
+                    onChange={e => setAvatarConfig({ ...avatarConfig, testMode: e.target.checked })}
+                    className="rounded"
+                  />
+                  <span className="text-sm text-gray-700">Test Mode</span>
+                </label>
+              </div>
+              
+              <button
+                onClick={handleSaveAvatarConfig}
+                disabled={isLoading}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium disabled:opacity-50"
+              >
+                {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Save Avatar Configuration
+              </button>
+            </div>
+          )}
+          
           {activeTab === 'channels' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-500 mb-4">
-                Configure which communication channels this agent can use.
+                Configure which communication channels this agent can use. Click on enabled channels to configure settings.
               </p>
               <div className="grid grid-cols-2 gap-4">
                 {CHANNELS.map(ch => {
@@ -595,11 +976,24 @@ const ConfigureAgentModal = ({
 };
 
 export const AgentsView = () => {
-  const { agents, isLoading, error, create, update, remove, toggleModality, toggleChannel, linkKnowledge, unlinkKnowledge, refresh } = useAgents();
+  const { agents, isLoading, error, create, update, remove, toggleModality, toggleChannel, linkKnowledge, unlinkKnowledge, refresh, updateVoiceConfig, updateAvatarConfig, updateChannelConfig, workspaceId } = useAgents();
   const { sources: knowledgeSources } = useKnowledgeSources();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [configureAgent, setConfigureAgent] = useState<Agent | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [providerStatus, setProviderStatus] = useState<ProviderStatus[]>([]);
+
+  useEffect(() => {
+    const fetchProviderStatus = async () => {
+      try {
+        const status = await api.getProviderStatus();
+        setProviderStatus(status);
+      } catch (err) {
+        console.error('Failed to fetch provider status:', err);
+      }
+    };
+    fetchProviderStatus();
+  }, []);
 
   const handleCreate = async (data: { name: string; description?: string; persona?: string; instructions?: string }) => {
     const result = await create(data);
@@ -649,6 +1043,30 @@ export const AgentsView = () => {
   const handleUpdate = async (data: { name?: string; description?: string; persona?: string; instructions?: string; status?: string }) => {
     if (!configureAgent) return;
     await update(configureAgent.id, data);
+    await refresh();
+    const updatedAgent = agents.find(a => a.id === configureAgent.id);
+    if (updatedAgent) setConfigureAgent(updatedAgent);
+  };
+
+  const handleUpdateVoiceConfig = async (config: Partial<VoiceConfig>) => {
+    if (!configureAgent) return;
+    await updateVoiceConfig(configureAgent.id, config);
+    await refresh();
+    const updatedAgent = agents.find(a => a.id === configureAgent.id);
+    if (updatedAgent) setConfigureAgent(updatedAgent);
+  };
+
+  const handleUpdateAvatarConfig = async (config: Partial<AvatarConfig>) => {
+    if (!configureAgent) return;
+    await updateAvatarConfig(configureAgent.id, config);
+    await refresh();
+    const updatedAgent = agents.find(a => a.id === configureAgent.id);
+    if (updatedAgent) setConfigureAgent(updatedAgent);
+  };
+
+  const handleUpdateChannelConfig = async (channel: string, config: Partial<ChannelConfig>) => {
+    if (!configureAgent) return;
+    await updateChannelConfig(configureAgent.id, channel, config);
     await refresh();
     const updatedAgent = agents.find(a => a.id === configureAgent.id);
     if (updatedAgent) setConfigureAgent(updatedAgent);
@@ -725,7 +1143,12 @@ export const AgentsView = () => {
             onLinkKnowledge={handleLinkKnowledge}
             onUnlinkKnowledge={handleUnlinkKnowledge}
             onUpdate={handleUpdate}
+            onUpdateVoiceConfig={handleUpdateVoiceConfig}
+            onUpdateAvatarConfig={handleUpdateAvatarConfig}
+            onUpdateChannelConfig={handleUpdateChannelConfig}
             knowledgeSources={knowledgeSources}
+            providerStatus={providerStatus}
+            workspaceId={workspaceId || ''}
           />
         )}
 
