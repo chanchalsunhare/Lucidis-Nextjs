@@ -29,6 +29,10 @@ interface AuthContextType {
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => void;
   setCurrentWorkspace: (workspace: Workspace) => void;
+  refreshAccount: () => Promise<void>;
+  refreshWorkspaces: () => Promise<void>;
+  updateAccount: (account: Account) => void;
+  updateWorkspace: (workspace: Workspace) => void;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -97,6 +101,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('current_workspace_id', workspace.id);
   };
 
+  const refreshAccount = async () => {
+    try {
+      const data = await api.getMe();
+      setAccount(data.account);
+    } catch (err) {
+      console.error('Failed to refresh account:', err);
+    }
+  };
+
+  const refreshWorkspaces = async () => {
+    try {
+      const data = await api.getMe();
+      setWorkspaces(data.workspaces);
+      if (currentWorkspace) {
+        const updated = data.workspaces.find((w: Workspace) => w.id === currentWorkspace.id);
+        if (updated) {
+          setCurrentWorkspace(updated);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to refresh workspaces:', err);
+    }
+  };
+
+  const updateAccount = (updatedAccount: Account) => {
+    setAccount(updatedAccount);
+  };
+
+  const updateWorkspace = (updatedWorkspace: Workspace) => {
+    setWorkspaces(prev => prev.map(w => w.id === updatedWorkspace.id ? updatedWorkspace : w));
+    if (currentWorkspace?.id === updatedWorkspace.id) {
+      setCurrentWorkspace(updatedWorkspace);
+    }
+  };
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -109,6 +148,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       setCurrentWorkspace: handleSetCurrentWorkspace,
+      refreshAccount,
+      refreshWorkspaces,
+      updateAccount,
+      updateWorkspace,
     }}>
       {children}
     </AuthContext.Provider>

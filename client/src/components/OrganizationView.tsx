@@ -4,6 +4,7 @@ import {
   ChevronRight, ChevronDown, Plus, Pencil, Trash2, Shield, Crown, User
 } from 'lucide-react';
 import { api, Account, AccountUser, Workspace, Department, Team, Invitation, WorkspaceHierarchy } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 interface OrganizationViewProps {
   workspaceId: string;
@@ -624,6 +625,7 @@ function InvitationsTab({ invitations, onRefresh }: { invitations: Invitation[];
 }
 
 function SettingsTab({ account, onRefresh }: { account: Account | null; onRefresh: () => void }) {
+  const { refreshAccount } = useAuth();
   const [name, setName] = useState(account?.name || '');
   const [saving, setSaving] = useState(false);
 
@@ -632,6 +634,7 @@ function SettingsTab({ account, onRefresh }: { account: Account | null; onRefres
     setSaving(true);
     try {
       await api.updateAccount({ name });
+      await refreshAccount();
       onRefresh();
     } catch (err) {
       console.error('Failed to update account:', err);
@@ -802,6 +805,7 @@ function CreateWorkspaceModal({
   onClose: () => void; 
   onSuccess: () => void;
 }) {
+  const { refreshWorkspaces } = useAuth();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
@@ -815,6 +819,7 @@ function CreateWorkspaceModal({
     setError('');
     try {
       await api.createWorkspace({ name, description });
+      await refreshWorkspaces();
       onSuccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create workspace');
