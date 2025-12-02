@@ -1218,6 +1218,74 @@ app.patch("/api/account", authenticateToken, async (req: AuthRequest, res: Respo
   }
 });
 
+// Get all workspaces in account
+app.get("/api/account/workspaces", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const accountWorkspaces = await db.select()
+      .from(workspaces)
+      .where(eq(workspaces.accountId, user.accountId))
+      .orderBy(workspaces.name);
+
+    res.json(accountWorkspaces);
+  } catch (error) {
+    console.error("Get account workspaces error:", error);
+    res.status(500).json({ error: "Failed to get workspaces" });
+  }
+});
+
+// Create workspace in account
+app.post("/api/account/workspaces", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { name, description, icon, color } = req.body;
+
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const isAdmin = await isAccountAdmin(req.user!.id, user.accountId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only account admins can create workspaces" });
+    }
+
+    if (!name) {
+      return res.status(400).json({ error: "Name is required" });
+    }
+
+    const [workspace] = await db.insert(workspaces).values({
+      accountId: user.accountId,
+      name,
+      description,
+      icon,
+      color,
+    }).returning();
+
+    // Add the creator to the workspace as admin
+    await db.insert(userWorkspaces).values({
+      userId: req.user!.id,
+      workspaceId: workspace.id,
+      role: 'admin',
+    });
+
+    await logActivity(user.accountId, 'workspace.created', {
+      userId: req.user!.id,
+      entityType: 'workspace',
+      entityId: workspace.id,
+      metadata: { name },
+    });
+
+    res.json(workspace);
+  } catch (error) {
+    console.error("Create workspace error:", error);
+    res.status(500).json({ error: "Failed to create workspace" });
+  }
+});
+
 // Get all users in account
 app.get("/api/account/users", authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
