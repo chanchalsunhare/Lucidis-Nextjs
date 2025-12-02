@@ -150,10 +150,24 @@ AppOwner (Lucidis)
    - Channel toggles (Email, SMS, WhatsApp, WebChat, Voice, Avatar)
    - Knowledge source linking interface
    - Delete confirmation
+10. Organization Management System:
+    - Full 6-level hierarchy (Account → Workspace → Department → Team → User)
+    - CRUD APIs for all org levels with role-based access control
+    - Subscription and billing fields (plan, status, expiry)
+    - Invitation system with role assignment and expiration
+    - Activity logging for audit trails
+    - Organization Settings UI with 5 tabs:
+      - Overview (hierarchy visualization, stats)
+      - Users (list with roles, status, last active)
+      - Workspaces (create/edit workspaces, departments, teams)
+      - Invitations (pending invites, send new invites)
+      - Settings (account name, subscription info)
+    - Role enforcement at each level (accountRole, workspace role, departmentRole, teamRole)
 
 ## Remaining Work
 1. Workflow trigger execution engine
 2. Production build (Tailwind, error tracking)
+3. Stripe billing integration
 
 ## Running the App
 ```bash
