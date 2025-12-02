@@ -578,65 +578,468 @@ const ContactsView = () => {
 };
 
 const FormsView = () => {
-  const { forms, isLoading, create } = useForms();
-  const [view, setView] = useState<'list' | 'builder'>('list');
+  const { currentWorkspace } = useAuth();
+  const workspaceId = currentWorkspace?.id;
+  const [forms, setForms] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [view, setView] = useState<'list' | 'builder' | 'submissions'>('list');
+  const [activeForm, setActiveForm] = useState<any>(null);
+  const [submissions, setSubmissions] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newFormName, setNewFormName] = useState('');
+  const [newFormDesc, setNewFormDesc] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const loadForms = async () => {
+      if (!workspaceId) return;
+      try {
+        const { api } = await import('./client/src/lib/api');
+        const data = await api.getForms(workspaceId);
+        setForms(data);
+      } catch (err) {
+        console.error('Failed to load forms:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    loadForms();
+  }, [workspaceId]);
 
   const handleCreate = async () => {
+    if (!workspaceId || !newFormName.trim()) return;
     setError(null);
-    const result = await create({ name: 'Untitled Form', schema: { fields: [] } });
-    if (result.error) {
-      setError(result.error);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const form = await api.createForm(workspaceId, {
+        name: newFormName.trim(),
+        description: newFormDesc.trim(),
+        schema: { fields: [] },
+        status: 'draft'
+      });
+      setForms([form, ...forms]);
+      setShowCreateModal(false);
+      setNewFormName('');
+      setNewFormDesc('');
+      setActiveForm(form);
+      setView('builder');
+    } catch (err: any) {
+      setError(err.message || 'Failed to create form');
     }
+  };
+
+  const handleSaveForm = async () => {
+    if (!workspaceId || !activeForm) return;
+    setIsSaving(true);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const updated = await api.updateForm(workspaceId, activeForm.id, {
+        name: activeForm.name,
+        description: activeForm.description,
+        schema: activeForm.schema,
+        settings: activeForm.settings,
+        status: activeForm.status
+      });
+      setForms(forms.map(f => f.id === updated.id ? updated : f));
+      setActiveForm(updated);
+    } catch (err: any) {
+      setError(err.message || 'Failed to save form');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteForm = async (formId: string) => {
+    if (!workspaceId || !confirm('Are you sure you want to delete this form?')) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.deleteForm(workspaceId, formId);
+      setForms(forms.filter(f => f.id !== formId));
+      if (activeForm?.id === formId) {
+        setActiveForm(null);
+        setView('list');
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete form');
+    }
+  };
+
+  const loadSubmissions = async (formId: string) => {
+    if (!workspaceId) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const data = await api.getFormSubmissions(workspaceId, formId);
+      setSubmissions(data);
+    } catch (err) {
+      console.error('Failed to load submissions:', err);
+    }
+  };
+
+  const addField = (type: string) => {
+    if (!activeForm) return;
+    const newField = {
+      id: `field_${Date.now()}`,
+      type,
+      label: `${type.charAt(0).toUpperCase() + type.slice(1)} Field`,
+      required: false,
+      placeholder: '',
+      options: type === 'select' || type === 'radio' ? ['Option 1', 'Option 2'] : undefined
+    };
+    setActiveForm({
+      ...activeForm,
+      schema: {
+        ...activeForm.schema,
+        fields: [...(activeForm.schema?.fields || []), newField]
+      }
+    });
+  };
+
+  const updateField = (fieldId: string, updates: any) => {
+    if (!activeForm) return;
+    setActiveForm({
+      ...activeForm,
+      schema: {
+        ...activeForm.schema,
+        fields: activeForm.schema?.fields?.map((f: any) => 
+          f.id === fieldId ? { ...f, ...updates } : f
+        ) || []
+      }
+    });
+  };
+
+  const removeField = (fieldId: string) => {
+    if (!activeForm) return;
+    setActiveForm({
+      ...activeForm,
+      schema: {
+        ...activeForm.schema,
+        fields: activeForm.schema?.fields?.filter((f: any) => f.id !== fieldId) || []
+      }
+    });
   };
 
   if (isLoading) return <LoadingSpinner />;
 
+  const publicUrl = activeForm?.slug ? `${window.location.origin}/forms/${activeForm.slug}` : null;
+
   return (
     <div className="flex h-full bg-gray-50">
-      {view === 'list' ? (
+      {view === 'list' && (
         <div className="flex-1 p-8 overflow-y-auto">
           <div className="flex justify-between items-center mb-8">
             <h2 className="text-2xl font-bold text-gray-900">Forms</h2>
-            <button onClick={handleCreate} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 flex items-center gap-2"><Plus className="w-4 h-4" /> New Form</button>
+            <button onClick={() => setShowCreateModal(true)} className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2">
+              <Plus className="w-4 h-4" /> New Form
+            </button>
           </div>
-          {error && <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded border border-red-200">{error}</div>}
+          {error && <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg border border-red-200">{error}</div>}
           {forms.length === 0 ? (
-            <EmptyState icon={ClipboardList} title="No forms yet" description="Create your first form to collect data" action="Create Form" onAction={handleCreate} />
+            <EmptyState icon={ClipboardList} title="No forms yet" description="Create your first form to collect data from citizens" action="Create Form" onAction={() => setShowCreateModal(true)} />
           ) : (
-            <div className="grid grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {forms.map(f => (
-                <div key={f.id} className="bg-white p-6 rounded-xl border shadow-sm hover:shadow-md cursor-pointer transition-shadow" onClick={() => setView('builder')}>
-                  <div className="flex justify-between mb-4"><div className="p-2 bg-blue-50 rounded text-blue-600"><ClipboardList className="w-5 h-5" /></div><Badge variant="success">{f.status}</Badge></div>
-                  <h3 className="font-bold text-lg text-gray-900">{f.name}</h3>
+                <div key={f.id} className="bg-white p-6 rounded-xl border shadow-sm hover:shadow-md transition-shadow">
+                  <div className="flex justify-between mb-4">
+                    <div className="p-2 bg-blue-50 rounded-lg text-blue-600">
+                      <ClipboardList className="w-5 h-5" />
+                    </div>
+                    <Badge variant={f.status === 'published' ? 'success' : 'neutral'}>{f.status}</Badge>
+                  </div>
+                  <h3 className="font-bold text-lg text-gray-900 mb-1">{f.name}</h3>
+                  <p className="text-sm text-gray-500 mb-4">{f.description || 'No description'}</p>
+                  <div className="text-xs text-gray-400 mb-4">{f.submissionCount || 0} submissions</div>
+                  <div className="flex gap-2">
+                    <button onClick={() => { setActiveForm(f); setView('builder'); }} className="flex-1 px-3 py-2 text-sm border rounded-lg hover:bg-gray-50">
+                      Edit
+                    </button>
+                    <button onClick={() => { setActiveForm(f); loadSubmissions(f.id); setView('submissions'); }} className="flex-1 px-3 py-2 text-sm border rounded-lg hover:bg-gray-50">
+                      Submissions
+                    </button>
+                    <button onClick={() => handleDeleteForm(f.id)} className="px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </div>
-      ) : (
+      )}
+
+      {view === 'builder' && activeForm && (
         <div className="flex flex-col flex-1">
-          <div className="h-14 border-b bg-white flex items-center justify-between px-6">
+          <div className="h-14 border-b bg-white flex items-center justify-between px-6 shrink-0">
             <div className="flex items-center gap-4">
-              <button onClick={() => setView('list')} className="hover:bg-gray-100 p-1 rounded"><ArrowRight className="w-5 h-5 rotate-180 text-gray-500" /></button>
-              <span className="font-bold text-lg">Form Builder</span>
+              <button onClick={() => setView('list')} className="hover:bg-gray-100 p-2 rounded-lg">
+                <ArrowRight className="w-5 h-5 rotate-180 text-gray-500" />
+              </button>
+              <input
+                type="text"
+                value={activeForm.name}
+                onChange={(e) => setActiveForm({ ...activeForm, name: e.target.value })}
+                className="font-bold text-lg border-0 focus:ring-0 bg-transparent"
+              />
             </div>
-            <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm">Save</button>
+            <div className="flex items-center gap-3">
+              <select
+                value={activeForm.status}
+                onChange={(e) => setActiveForm({ ...activeForm, status: e.target.value })}
+                className="text-sm border rounded-lg px-3 py-1.5"
+              >
+                <option value="draft">Draft</option>
+                <option value="published">Published</option>
+              </select>
+              <button onClick={handleSaveForm} disabled={isSaving} className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50">
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                Save
+              </button>
+            </div>
           </div>
-          <div className="flex-1 flex bg-gray-100">
-            <div className="w-64 bg-white border-r p-4 space-y-2">
-              <h3 className="text-xs font-bold text-gray-400 uppercase mb-3">Toolbox</h3>
-              {['Text Input', 'Paragraph', 'Dropdown', 'Checkbox', 'File Upload', 'Signature', 'Payment'].map(t => (
-                <div key={t} className="p-3 border rounded hover:border-blue-500 hover:bg-blue-50 cursor-move bg-white text-sm flex items-center gap-2 text-gray-700 shadow-sm">
-                  <div className="w-1 h-4 bg-gray-200 rounded-full"></div> {t}
-                </div>
+
+          {publicUrl && activeForm.status === 'published' && (
+            <div className="bg-green-50 px-6 py-2 text-sm flex items-center gap-2 border-b shrink-0">
+              <ExternalLink className="w-4 h-4 text-green-600" />
+              <span className="text-green-700">Public URL:</span>
+              <code className="bg-white px-2 py-0.5 rounded text-xs">{publicUrl}</code>
+              <button onClick={() => navigator.clipboard.writeText(publicUrl)} className="text-blue-600 hover:underline text-xs">Copy</button>
+            </div>
+          )}
+
+          <div className="flex-1 flex overflow-hidden">
+            <div className="w-64 bg-white border-r p-4 space-y-2 overflow-y-auto shrink-0">
+              <h3 className="text-xs font-bold text-gray-400 uppercase mb-3">Add Fields</h3>
+              {[
+                { type: 'text', label: 'Text Input' },
+                { type: 'email', label: 'Email' },
+                { type: 'phone', label: 'Phone' },
+                { type: 'textarea', label: 'Text Area' },
+                { type: 'select', label: 'Dropdown' },
+                { type: 'radio', label: 'Radio Buttons' },
+                { type: 'checkbox', label: 'Checkbox' },
+                { type: 'date', label: 'Date' }
+              ].map(t => (
+                <button
+                  key={t.type}
+                  onClick={() => addField(t.type)}
+                  className="w-full p-3 border rounded-lg hover:border-blue-500 hover:bg-blue-50 bg-white text-sm flex items-center gap-2 text-gray-700 text-left"
+                >
+                  <Plus className="w-4 h-4 text-gray-400" /> {t.label}
+                </button>
               ))}
             </div>
-            <div className="flex-1 p-8 overflow-y-auto flex justify-center">
-              <div className="w-full max-w-2xl bg-white min-h-[600px] shadow-sm border rounded-xl p-8 flex flex-col items-center justify-center text-gray-400 border-dashed border-2 border-gray-300">
-                <Plus className="w-12 h-12 mb-2 opacity-20" />
-                <p>Drag fields here to build your form</p>
+
+            <div className="flex-1 p-8 overflow-y-auto">
+              <div className="w-full max-w-2xl mx-auto bg-white shadow-sm border rounded-xl p-8">
+                <div className="mb-6">
+                  <input
+                    type="text"
+                    value={activeForm.description || ''}
+                    onChange={(e) => setActiveForm({ ...activeForm, description: e.target.value })}
+                    placeholder="Form description..."
+                    className="w-full text-gray-500 border-0 focus:ring-0 bg-transparent"
+                  />
+                </div>
+
+                {(!activeForm.schema?.fields || activeForm.schema.fields.length === 0) ? (
+                  <div className="py-16 text-center text-gray-400 border-2 border-dashed rounded-xl">
+                    <Plus className="w-12 h-12 mx-auto mb-2 opacity-20" />
+                    <p>Click field types on the left to add them</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {activeForm.schema.fields.map((field: any, idx: number) => (
+                      <div key={field.id} className="border rounded-lg p-4 hover:border-blue-300 group">
+                        <div className="flex justify-between items-start mb-3">
+                          <input
+                            type="text"
+                            value={field.label}
+                            onChange={(e) => updateField(field.id, { label: e.target.value })}
+                            className="font-medium border-0 focus:ring-0 bg-transparent p-0"
+                          />
+                          <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <label className="flex items-center gap-1 text-xs text-gray-500">
+                              <input
+                                type="checkbox"
+                                checked={field.required}
+                                onChange={(e) => updateField(field.id, { required: e.target.checked })}
+                                className="w-3 h-3"
+                              />
+                              Required
+                            </label>
+                            <button onClick={() => removeField(field.id)} className="text-red-500 hover:bg-red-50 p-1 rounded">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {field.type === 'text' && (
+                          <input type="text" placeholder={field.placeholder || 'Text input'} className="w-full border rounded-lg px-3 py-2 bg-gray-50" disabled />
+                        )}
+                        {field.type === 'email' && (
+                          <input type="email" placeholder="email@example.com" className="w-full border rounded-lg px-3 py-2 bg-gray-50" disabled />
+                        )}
+                        {field.type === 'phone' && (
+                          <input type="tel" placeholder="(555) 123-4567" className="w-full border rounded-lg px-3 py-2 bg-gray-50" disabled />
+                        )}
+                        {field.type === 'textarea' && (
+                          <textarea placeholder="Long text..." className="w-full border rounded-lg px-3 py-2 bg-gray-50 h-20" disabled />
+                        )}
+                        {field.type === 'date' && (
+                          <input type="date" className="w-full border rounded-lg px-3 py-2 bg-gray-50" disabled />
+                        )}
+                        {field.type === 'checkbox' && (
+                          <label className="flex items-center gap-2 text-gray-500">
+                            <input type="checkbox" disabled className="w-4 h-4" /> Check this option
+                          </label>
+                        )}
+                        {(field.type === 'select' || field.type === 'radio') && (
+                          <div className="space-y-2">
+                            {field.options?.map((opt: string, i: number) => (
+                              <div key={i} className="flex items-center gap-2">
+                                {field.type === 'radio' ? (
+                                  <input type="radio" disabled className="w-4 h-4" />
+                                ) : null}
+                                <input
+                                  type="text"
+                                  value={opt}
+                                  onChange={(e) => {
+                                    const newOpts = [...(field.options || [])];
+                                    newOpts[i] = e.target.value;
+                                    updateField(field.id, { options: newOpts });
+                                  }}
+                                  className="flex-1 border rounded px-2 py-1 text-sm"
+                                />
+                                <button onClick={() => {
+                                  const newOpts = field.options?.filter((_: any, idx: number) => idx !== i) || [];
+                                  updateField(field.id, { options: newOpts });
+                                }} className="text-gray-400 hover:text-red-500">
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </div>
+                            ))}
+                            <button onClick={() => updateField(field.id, { options: [...(field.options || []), `Option ${(field.options?.length || 0) + 1}`] })} className="text-blue-600 text-sm hover:underline">
+                              + Add option
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-8 pt-6 border-t">
+                  <h4 className="font-medium mb-4">Form Settings</h4>
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm text-gray-600 mb-1">Submit Button Text</label>
+                      <input
+                        type="text"
+                        value={activeForm.settings?.submitButtonText || 'Submit'}
+                        onChange={(e) => setActiveForm({ ...activeForm, settings: { ...activeForm.settings, submitButtonText: e.target.value }})}
+                        className="w-full border rounded-lg px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm text-gray-600 mb-1">Success Message</label>
+                      <input
+                        type="text"
+                        value={activeForm.settings?.successMessage || 'Thank you for your submission!'}
+                        onChange={(e) => setActiveForm({ ...activeForm, settings: { ...activeForm.settings, successMessage: e.target.value }})}
+                        className="w-full border rounded-lg px-3 py-2"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {view === 'submissions' && activeForm && (
+        <div className="flex-1 flex flex-col">
+          <div className="h-14 border-b bg-white flex items-center justify-between px-6 shrink-0">
+            <div className="flex items-center gap-4">
+              <button onClick={() => setView('list')} className="hover:bg-gray-100 p-2 rounded-lg">
+                <ArrowRight className="w-5 h-5 rotate-180 text-gray-500" />
+              </button>
+              <span className="font-bold text-lg">{activeForm.name} - Submissions</span>
+            </div>
+            <span className="text-sm text-gray-500">{submissions.length} submissions</span>
+          </div>
+
+          <div className="flex-1 p-8 overflow-y-auto">
+            {submissions.length === 0 ? (
+              <EmptyState icon={ClipboardList} title="No submissions yet" description="Share your form to start collecting responses" />
+            ) : (
+              <div className="bg-white rounded-xl border overflow-hidden">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-gray-50 border-b">
+                    <tr>
+                      <th className="px-6 py-3 text-gray-500">Submitted</th>
+                      <th className="px-6 py-3 text-gray-500">Contact</th>
+                      <th className="px-6 py-3 text-gray-500">Response Data</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {submissions.map(sub => (
+                      <tr key={sub.id} className="hover:bg-gray-50">
+                        <td className="px-6 py-4 text-gray-500">
+                          {new Date(sub.submittedAt).toLocaleString()}
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="font-medium">{sub.contactName || 'Anonymous'}</div>
+                          <div className="text-gray-500 text-xs">{sub.contactEmail || '-'}</div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <pre className="text-xs bg-gray-50 p-2 rounded max-w-md overflow-x-auto">
+                            {JSON.stringify(sub.data, null, 2)}
+                          </pre>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showCreateModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+            <h3 className="text-lg font-bold mb-4">Create New Form</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Form Name</label>
+                <input
+                  type="text"
+                  value={newFormName}
+                  onChange={(e) => setNewFormName(e.target.value)}
+                  placeholder="e.g., Contact Request Form"
+                  className="w-full border rounded-lg px-3 py-2"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Description (optional)</label>
+                <textarea
+                  value={newFormDesc}
+                  onChange={(e) => setNewFormDesc(e.target.value)}
+                  placeholder="Describe your form..."
+                  className="w-full border rounded-lg px-3 py-2 h-20"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 mt-6">
+              <button onClick={() => { setShowCreateModal(false); setNewFormName(''); setNewFormDesc(''); }} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">
+                Cancel
+              </button>
+              <button onClick={handleCreate} disabled={!newFormName.trim()} className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
+                Create Form
+              </button>
             </div>
           </div>
         </div>
@@ -725,8 +1128,338 @@ const WorkflowsView = () => {
   );
 };
 
-const ListsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Lists</h2><EmptyState icon={ListIcon} title="No lists yet" description="Create lists to segment your contacts" /></div>;
-const CampaignsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Campaigns</h2><EmptyState icon={Megaphone} title="No campaigns yet" description="Create campaigns to engage with citizens" /></div>;
+const ListsView = () => {
+  const { currentWorkspace } = useAuth();
+  const workspaceId = currentWorkspace?.id;
+  const [lists, setLists] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+
+  useEffect(() => {
+    const load = async () => {
+      if (!workspaceId) return;
+      try {
+        const { api } = await import('./client/src/lib/api');
+        const data = await api.getLists(workspaceId);
+        setLists(data);
+      } catch (err) {
+        console.error('Failed to load lists:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    load();
+  }, [workspaceId]);
+
+  const handleCreate = async () => {
+    if (!workspaceId || !newName.trim()) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const list = await api.createList(workspaceId, { name: newName.trim(), description: newDesc.trim() });
+      setLists([list, ...lists]);
+      setShowCreate(false);
+      setNewName('');
+      setNewDesc('');
+    } catch (err) {
+      console.error('Failed to create list:', err);
+    }
+  };
+
+  if (isLoading) return <LoadingSpinner />;
+
+  return (
+    <div className="p-8 bg-gray-50 min-h-full">
+      <div className="flex justify-between items-center mb-8">
+        <h2 className="text-2xl font-bold text-gray-900">Contact Lists</h2>
+        <button onClick={() => setShowCreate(true)} className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2">
+          <Plus className="w-4 h-4" /> New List
+        </button>
+      </div>
+      {lists.length === 0 ? (
+        <EmptyState icon={ListIcon} title="No lists yet" description="Create lists to segment your contacts for campaigns" action="Create List" onAction={() => setShowCreate(true)} />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {lists.map(l => (
+            <div key={l.id} className="bg-white p-6 rounded-xl border shadow-sm">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="p-2 bg-purple-50 rounded-lg text-purple-600">
+                  <ListIcon className="w-5 h-5" />
+                </div>
+                <h3 className="font-bold text-lg">{l.name}</h3>
+              </div>
+              <p className="text-sm text-gray-500">{l.description || 'No description'}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {showCreate && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+            <h3 className="text-lg font-bold mb-4">Create Contact List</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">List Name</label>
+                <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g., Newsletter Subscribers" className="w-full border rounded-lg px-3 py-2" autoFocus />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                <textarea value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Describe this list..." className="w-full border rounded-lg px-3 py-2 h-20" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 mt-6">
+              <button onClick={() => { setShowCreate(false); setNewName(''); setNewDesc(''); }} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">Cancel</button>
+              <button onClick={handleCreate} disabled={!newName.trim()} className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">Create List</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const CampaignsView = () => {
+  const { currentWorkspace } = useAuth();
+  const workspaceId = currentWorkspace?.id;
+  const [campaigns, setCampaigns] = useState<any[]>([]);
+  const [lists, setLists] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [view, setView] = useState<'list' | 'editor'>('list');
+  const [activeCampaign, setActiveCampaign] = useState<any>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [sendResult, setSendResult] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = async () => {
+      if (!workspaceId) return;
+      try {
+        const { api } = await import('./client/src/lib/api');
+        const [campaignsData, listsData] = await Promise.all([
+          api.getCampaigns(workspaceId),
+          api.getLists(workspaceId)
+        ]);
+        setCampaigns(campaignsData);
+        setLists(listsData);
+      } catch (err) {
+        console.error('Failed to load:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    load();
+  }, [workspaceId]);
+
+  const handleCreate = async () => {
+    if (!workspaceId || !newName.trim()) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const campaign = await api.createCampaign(workspaceId, { name: newName.trim() });
+      setCampaigns([campaign, ...campaigns]);
+      setShowCreate(false);
+      setNewName('');
+      setActiveCampaign(campaign);
+      setView('editor');
+    } catch (err) {
+      console.error('Failed to create:', err);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!workspaceId || !activeCampaign) return;
+    setIsSaving(true);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const updated = await api.updateCampaign(workspaceId, activeCampaign.id, {
+        name: activeCampaign.name,
+        description: activeCampaign.description,
+        channel: activeCampaign.channel,
+        subject: activeCampaign.subject,
+        content: activeCampaign.content,
+        listId: activeCampaign.listId,
+        scheduledAt: activeCampaign.scheduledAt
+      });
+      setCampaigns(campaigns.map(c => c.id === updated.id ? updated : c));
+      setActiveCampaign(updated);
+    } catch (err) {
+      console.error('Failed to save:', err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSend = async () => {
+    if (!workspaceId || !activeCampaign) return;
+    if (!confirm('Are you sure you want to send this campaign?')) return;
+    setIsSending(true);
+    setSendResult(null);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const result = await api.sendCampaign(workspaceId, activeCampaign.id);
+      setSendResult(result.message);
+      setActiveCampaign({ ...activeCampaign, status: 'sent', sentCount: result.sentCount });
+      setCampaigns(campaigns.map(c => c.id === activeCampaign.id ? { ...c, status: 'sent' } : c));
+    } catch (err: any) {
+      setSendResult(err.message || 'Failed to send campaign');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleDelete = async (campaignId: string) => {
+    if (!workspaceId || !confirm('Delete this campaign?')) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.deleteCampaign(workspaceId, campaignId);
+      setCampaigns(campaigns.filter(c => c.id !== campaignId));
+      if (activeCampaign?.id === campaignId) {
+        setActiveCampaign(null);
+        setView('list');
+      }
+    } catch (err) {
+      console.error('Failed to delete:', err);
+    }
+  };
+
+  if (isLoading) return <LoadingSpinner />;
+
+  return (
+    <div className="flex h-full bg-gray-50">
+      {view === 'list' && (
+        <div className="flex-1 p-8 overflow-y-auto">
+          <div className="flex justify-between items-center mb-8">
+            <h2 className="text-2xl font-bold text-gray-900">Campaigns</h2>
+            <button onClick={() => setShowCreate(true)} className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2">
+              <Plus className="w-4 h-4" /> New Campaign
+            </button>
+          </div>
+          {campaigns.length === 0 ? (
+            <EmptyState icon={Megaphone} title="No campaigns yet" description="Create campaigns to send messages to your contacts" action="Create Campaign" onAction={() => setShowCreate(true)} />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {campaigns.map(c => (
+                <div key={c.id} className="bg-white p-6 rounded-xl border shadow-sm hover:shadow-md transition-shadow">
+                  <div className="flex justify-between mb-4">
+                    <div className="p-2 bg-orange-50 rounded-lg text-orange-600">
+                      <Megaphone className="w-5 h-5" />
+                    </div>
+                    <Badge variant={c.status === 'sent' ? 'success' : c.status === 'scheduled' ? 'warning' : 'neutral'}>{c.status}</Badge>
+                  </div>
+                  <h3 className="font-bold text-lg text-gray-900 mb-1">{c.name}</h3>
+                  <p className="text-sm text-gray-500 mb-2">{c.channel ? `Channel: ${c.channel}` : 'No channel selected'}</p>
+                  <div className="text-xs text-gray-400 mb-4">{c.recipientCount || 0} recipients</div>
+                  <div className="flex gap-2">
+                    <button onClick={() => { setActiveCampaign(c); setView('editor'); }} className="flex-1 px-3 py-2 text-sm border rounded-lg hover:bg-gray-50">
+                      {c.status === 'sent' ? 'View' : 'Edit'}
+                    </button>
+                    <button onClick={() => handleDelete(c.id)} className="px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'editor' && activeCampaign && (
+        <div className="flex flex-col flex-1">
+          <div className="h-14 border-b bg-white flex items-center justify-between px-6 shrink-0">
+            <div className="flex items-center gap-4">
+              <button onClick={() => setView('list')} className="hover:bg-gray-100 p-2 rounded-lg">
+                <ArrowRight className="w-5 h-5 rotate-180 text-gray-500" />
+              </button>
+              <input type="text" value={activeCampaign.name} onChange={(e) => setActiveCampaign({ ...activeCampaign, name: e.target.value })} className="font-bold text-lg border-0 focus:ring-0 bg-transparent" />
+              <Badge variant={activeCampaign.status === 'sent' ? 'success' : 'neutral'}>{activeCampaign.status}</Badge>
+            </div>
+            <div className="flex items-center gap-3">
+              {sendResult && <span className={`text-sm ${sendResult.includes('sent') ? 'text-green-600' : 'text-red-600'}`}>{sendResult}</span>}
+              <button onClick={handleSave} disabled={isSaving || activeCampaign.status === 'sent'} className="px-4 py-1.5 border rounded-lg text-sm flex items-center gap-2 disabled:opacity-50 hover:bg-gray-50">
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                Save
+              </button>
+              {activeCampaign.status !== 'sent' && (
+                <button onClick={handleSend} disabled={isSending} className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm flex items-center gap-2 disabled:opacity-50">
+                  {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  Send Now
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex-1 p-8 overflow-y-auto">
+            <div className="max-w-3xl mx-auto space-y-6">
+              <div className="bg-white rounded-xl border shadow-sm p-6">
+                <h3 className="font-bold mb-4">Campaign Settings</h3>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Channel</label>
+                    <select value={activeCampaign.channel || ''} onChange={(e) => setActiveCampaign({ ...activeCampaign, channel: e.target.value })} className="w-full border rounded-lg px-3 py-2" disabled={activeCampaign.status === 'sent'}>
+                      <option value="">Select channel...</option>
+                      <option value="email">Email</option>
+                      <option value="sms">SMS</option>
+                      <option value="whatsapp">WhatsApp</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Recipient List</label>
+                    <select value={activeCampaign.listId || ''} onChange={(e) => setActiveCampaign({ ...activeCampaign, listId: e.target.value })} className="w-full border rounded-lg px-3 py-2" disabled={activeCampaign.status === 'sent'}>
+                      <option value="">Select list...</option>
+                      {lists.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border shadow-sm p-6">
+                <h3 className="font-bold mb-4">Message Content</h3>
+                <div className="space-y-4">
+                  {activeCampaign.channel === 'email' && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Subject Line</label>
+                      <input type="text" value={activeCampaign.subject || ''} onChange={(e) => setActiveCampaign({ ...activeCampaign, subject: e.target.value })} placeholder="Enter email subject..." className="w-full border rounded-lg px-3 py-2" disabled={activeCampaign.status === 'sent'} />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Message</label>
+                    <textarea value={activeCampaign.content || ''} onChange={(e) => setActiveCampaign({ ...activeCampaign, content: e.target.value })} placeholder="Write your message here..." className="w-full border rounded-lg px-3 py-2 h-40" disabled={activeCampaign.status === 'sent'} />
+                  </div>
+                </div>
+              </div>
+
+              {activeCampaign.status === 'sent' && (
+                <div className="bg-green-50 rounded-xl border border-green-200 p-6">
+                  <h3 className="font-bold text-green-800 mb-2">Campaign Sent</h3>
+                  <p className="text-sm text-green-700">Sent to {activeCampaign.sentCount || 0} recipients on {new Date(activeCampaign.sentAt).toLocaleString()}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCreate && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+            <h3 className="text-lg font-bold mb-4">Create Campaign</h3>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Campaign Name</label>
+              <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g., July Newsletter" className="w-full border rounded-lg px-3 py-2" autoFocus />
+            </div>
+            <div className="flex justify-end gap-3 mt-6">
+              <button onClick={() => { setShowCreate(false); setNewName(''); }} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">Cancel</button>
+              <button onClick={handleCreate} disabled={!newName.trim()} className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">Create Campaign</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const SettingsGeneralView = () => {
   const [settings, setSettings] = useState({

@@ -262,9 +262,27 @@ export const forms = pgTable("forms", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
+  slug: varchar("slug", { length: 100 }).unique(),
+  description: text("description"),
   status: varchar("status", { length: 50 }).default("draft"),
-  schema: jsonb("schema"),
-  settings: jsonb("settings"),
+  schema: jsonb("schema").$type<{
+    fields: Array<{
+      id: string;
+      type: 'text' | 'email' | 'phone' | 'textarea' | 'select' | 'radio' | 'checkbox' | 'date' | 'file';
+      label: string;
+      required?: boolean;
+      placeholder?: string;
+      options?: string[];
+    }>;
+  }>(),
+  settings: jsonb("settings").$type<{
+    submitButtonText?: string;
+    successMessage?: string;
+    notifyEmail?: string;
+    redirectUrl?: string;
+    requireContact?: boolean;
+  }>(),
+  submissionCount: integer("submission_count").default(0),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -327,10 +345,18 @@ export const campaigns = pgTable("campaigns", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
   status: varchar("status", { length: 50 }).default("draft"),
-  audience: jsonb("audience"),
   channel: varchar("channel", { length: 50 }),
+  subject: varchar("subject", { length: 500 }),
+  content: text("content"),
+  listId: uuid("list_id").references(() => contactLists.id),
+  recipientCount: integer("recipient_count").default(0),
+  sentCount: integer("sent_count").default(0),
+  scheduledAt: timestamp("scheduled_at"),
+  sentAt: timestamp("sent_at"),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const campaignSteps = pgTable("campaign_steps", {

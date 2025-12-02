@@ -142,6 +142,140 @@ class ApiClient {
     });
   }
 
+  async getForms(workspaceId: string) {
+    return this.request<Form[]>(`/workspaces/${workspaceId}/forms`);
+  }
+
+  async getForm(workspaceId: string, formId: string) {
+    return this.request<Form>(`/workspaces/${workspaceId}/forms/${formId}`);
+  }
+
+  async createForm(workspaceId: string, data: {
+    name: string;
+    description?: string;
+    schema?: FormSchema;
+    settings?: FormSettings;
+    status?: string;
+  }) {
+    return this.request<Form>(`/workspaces/${workspaceId}/forms`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateForm(workspaceId: string, formId: string, data: {
+    name?: string;
+    description?: string;
+    schema?: FormSchema;
+    settings?: FormSettings;
+    status?: string;
+  }) {
+    return this.request<Form>(`/workspaces/${workspaceId}/forms/${formId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async deleteForm(workspaceId: string, formId: string) {
+    return this.request<{ message: string }>(`/workspaces/${workspaceId}/forms/${formId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getFormSubmissions(workspaceId: string, formId: string) {
+    return this.request<FormSubmission[]>(`/workspaces/${workspaceId}/forms/${formId}/submissions`);
+  }
+
+  async getPublicForm(slug: string) {
+    return this.request<Form>(`/public/forms/${slug}`);
+  }
+
+  async submitPublicForm(slug: string, data: { data: Record<string, unknown>; contactInfo?: { name?: string; email?: string; phone?: string } }) {
+    return this.request<{ success: boolean; message: string }>(`/public/forms/${slug}/submit`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async getCampaigns(workspaceId: string) {
+    return this.request<Campaign[]>(`/workspaces/${workspaceId}/campaigns`);
+  }
+
+  async getCampaign(workspaceId: string, campaignId: string) {
+    return this.request<Campaign>(`/workspaces/${workspaceId}/campaigns/${campaignId}`);
+  }
+
+  async createCampaign(workspaceId: string, data: {
+    name: string;
+    description?: string;
+    channel?: string;
+    subject?: string;
+    content?: string;
+    listId?: string;
+    scheduledAt?: string;
+  }) {
+    return this.request<Campaign>(`/workspaces/${workspaceId}/campaigns`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateCampaign(workspaceId: string, campaignId: string, data: {
+    name?: string;
+    description?: string;
+    channel?: string;
+    subject?: string;
+    content?: string;
+    listId?: string;
+    scheduledAt?: string;
+    status?: string;
+  }) {
+    return this.request<Campaign>(`/workspaces/${workspaceId}/campaigns/${campaignId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async deleteCampaign(workspaceId: string, campaignId: string) {
+    return this.request<{ message: string }>(`/workspaces/${workspaceId}/campaigns/${campaignId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async sendCampaign(workspaceId: string, campaignId: string) {
+    return this.request<{ success: boolean; message: string; sentCount: number }>(`/workspaces/${workspaceId}/campaigns/${campaignId}/send`, {
+      method: 'POST',
+    });
+  }
+
+  async getLists(workspaceId: string) {
+    return this.request<ContactList[]>(`/workspaces/${workspaceId}/lists`);
+  }
+
+  async createList(workspaceId: string, data: { name: string; description?: string }) {
+    return this.request<ContactList>(`/workspaces/${workspaceId}/lists`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async getListMembers(workspaceId: string, listId: string) {
+    return this.request<ListMember[]>(`/workspaces/${workspaceId}/lists/${listId}/members`);
+  }
+
+  async addListMembers(workspaceId: string, listId: string, contactIds: string[]) {
+    return this.request<{ message: string }>(`/workspaces/${workspaceId}/lists/${listId}/members`, {
+      method: 'POST',
+      body: { contactIds },
+    });
+  }
+
+  async removeListMember(workspaceId: string, listId: string, contactId: string) {
+    return this.request<{ message: string }>(`/workspaces/${workspaceId}/lists/${listId}/members/${contactId}`, {
+      method: 'DELETE',
+    });
+  }
+
   async getContacts(workspaceId: string) {
     return this.request<Contact[]>(`/workspaces/${workspaceId}/contacts`);
   }
@@ -775,15 +909,49 @@ export interface Task {
   createdAt: string;
 }
 
+export interface FormField {
+  id: string;
+  type: 'text' | 'email' | 'phone' | 'textarea' | 'select' | 'radio' | 'checkbox' | 'date' | 'file';
+  label: string;
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface FormSchema {
+  fields: FormField[];
+}
+
+export interface FormSettings {
+  submitButtonText?: string;
+  successMessage?: string;
+  notifyEmail?: string;
+  redirectUrl?: string;
+  requireContact?: boolean;
+}
+
 export interface Form {
   id: string;
   workspaceId: string;
   name: string;
+  slug: string | null;
+  description: string | null;
   status: string;
-  schema: unknown;
-  settings: unknown;
+  schema: FormSchema | null;
+  settings: FormSettings | null;
+  submissionCount: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface FormSubmission {
+  id: string;
+  formId: string;
+  contactId: string | null;
+  data: Record<string, unknown> | null;
+  submittedAt: string;
+  contactName?: string | null;
+  contactEmail?: string | null;
 }
 
 export interface Workflow {
@@ -813,10 +981,26 @@ export interface Campaign {
   id: string;
   workspaceId: string;
   name: string;
+  description: string | null;
   status: string;
-  audience: unknown;
   channel: string | null;
+  subject: string | null;
+  content: string | null;
+  listId: string | null;
+  recipientCount: number | null;
+  sentCount: number | null;
+  scheduledAt: string | null;
+  sentAt: string | null;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListMember {
+  contactId: string;
+  addedAt: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
 }
 
 export interface ContactList {

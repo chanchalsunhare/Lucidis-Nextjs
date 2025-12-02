@@ -761,14 +761,192 @@ app.get("/api/workspaces/:workspaceId/forms", authenticateToken, requireWorkspac
 app.post("/api/workspaces/:workspaceId/forms", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
   try {
     const { workspaceId } = req.params;
+    const { name, description, schema: formSchema, settings, status } = req.body;
+    
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Date.now().toString(36);
+    
     const [form] = await db.insert(forms).values({
-      ...req.body,
-      workspaceId
+      workspaceId,
+      name,
+      slug,
+      description,
+      schema: formSchema,
+      settings,
+      status: status || 'draft'
     }).returning();
     res.status(201).json(form);
   } catch (error) {
     console.error("Create form error:", error);
     res.status(500).json({ error: "Failed to create form" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/forms/:formId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { formId } = req.params;
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId)).limit(1);
+    if (!form) {
+      return res.status(404).json({ error: "Form not found" });
+    }
+    res.json(form);
+  } catch (error) {
+    console.error("Get form error:", error);
+    res.status(500).json({ error: "Failed to fetch form" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/forms/:formId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { formId } = req.params;
+    const { name, description, schema: formSchema, settings, status } = req.body;
+    
+    const updateData: Record<string, unknown> = { updatedAt: new Date() };
+    if (name !== undefined) updateData.name = name;
+    if (description !== undefined) updateData.description = description;
+    if (formSchema !== undefined) updateData.schema = formSchema;
+    if (settings !== undefined) updateData.settings = settings;
+    if (status !== undefined) updateData.status = status;
+    
+    const [form] = await db.update(forms)
+      .set(updateData)
+      .where(eq(forms.id, formId))
+      .returning();
+    
+    if (!form) {
+      return res.status(404).json({ error: "Form not found" });
+    }
+    res.json(form);
+  } catch (error) {
+    console.error("Update form error:", error);
+    res.status(500).json({ error: "Failed to update form" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/forms/:formId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { formId } = req.params;
+    
+    await db.delete(formSubmissions).where(eq(formSubmissions.formId, formId));
+    
+    const [form] = await db.delete(forms).where(eq(forms.id, formId)).returning();
+    if (!form) {
+      return res.status(404).json({ error: "Form not found" });
+    }
+    res.json({ message: "Form deleted successfully" });
+  } catch (error) {
+    console.error("Delete form error:", error);
+    res.status(500).json({ error: "Failed to delete form" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/forms/:formId/submissions", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { formId } = req.params;
+    const result = await db.select({
+      id: formSubmissions.id,
+      formId: formSubmissions.formId,
+      contactId: formSubmissions.contactId,
+      data: formSubmissions.data,
+      submittedAt: formSubmissions.submittedAt,
+      contactName: contacts.name,
+      contactEmail: contacts.email
+    })
+      .from(formSubmissions)
+      .leftJoin(contacts, eq(formSubmissions.contactId, contacts.id))
+      .where(eq(formSubmissions.formId, formId))
+      .orderBy(desc(formSubmissions.submittedAt));
+    res.json(result);
+  } catch (error) {
+    console.error("Get form submissions error:", error);
+    res.status(500).json({ error: "Failed to fetch submissions" });
+  }
+});
+
+app.get("/api/public/forms/:slug", async (req: Request, res: Response) => {
+  try {
+    const { slug } = req.params;
+    const [form] = await db.select({
+      id: forms.id,
+      name: forms.name,
+      description: forms.description,
+      schema: forms.schema,
+      settings: forms.settings,
+      status: forms.status
+    }).from(forms).where(eq(forms.slug, slug)).limit(1);
+    
+    if (!form) {
+      return res.status(404).json({ error: "Form not found" });
+    }
+    
+    if (form.status !== 'published') {
+      return res.status(404).json({ error: "Form is not published" });
+    }
+    
+    res.json(form);
+  } catch (error) {
+    console.error("Get public form error:", error);
+    res.status(500).json({ error: "Failed to fetch form" });
+  }
+});
+
+app.post("/api/public/forms/:slug/submit", async (req: Request, res: Response) => {
+  try {
+    const { slug } = req.params;
+    const { data, contactInfo } = req.body;
+    
+    const [form] = await db.select().from(forms).where(eq(forms.slug, slug)).limit(1);
+    
+    if (!form) {
+      return res.status(404).json({ error: "Form not found" });
+    }
+    
+    if (form.status !== 'published') {
+      return res.status(400).json({ error: "Form is not accepting submissions" });
+    }
+    
+    let contactId = null;
+    if (contactInfo && (contactInfo.email || contactInfo.phone)) {
+      const [existingContact] = await db.select()
+        .from(contacts)
+        .where(
+          contactInfo.email 
+            ? eq(contacts.email, contactInfo.email)
+            : eq(contacts.phone, contactInfo.phone)
+        )
+        .limit(1);
+      
+      if (existingContact) {
+        contactId = existingContact.id;
+      } else {
+        const [newContact] = await db.insert(contacts).values({
+          workspaceId: form.workspaceId,
+          name: contactInfo.name || 'Anonymous',
+          email: contactInfo.email,
+          phone: contactInfo.phone,
+          source: 'form'
+        }).returning();
+        contactId = newContact.id;
+      }
+    }
+    
+    const [submission] = await db.insert(formSubmissions).values({
+      formId: form.id,
+      contactId,
+      data
+    }).returning();
+    
+    await db.update(forms)
+      .set({ submissionCount: (form.submissionCount || 0) + 1 })
+      .where(eq(forms.id, form.id));
+    
+    const settings = form.settings as { successMessage?: string } | null;
+    res.status(201).json({ 
+      success: true, 
+      message: settings?.successMessage || "Thank you for your submission!" 
+    });
+  } catch (error) {
+    console.error("Submit form error:", error);
+    res.status(500).json({ error: "Failed to submit form" });
   }
 });
 
@@ -834,6 +1012,179 @@ app.get("/api/workspaces/:workspaceId/campaigns", authenticateToken, requireWork
   }
 });
 
+app.post("/api/workspaces/:workspaceId/campaigns", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { name, description, channel, subject, content, listId, scheduledAt } = req.body;
+    
+    if (!name) {
+      return res.status(400).json({ error: "Campaign name is required" });
+    }
+    
+    let recipientCount = 0;
+    if (listId) {
+      const members = await db.select().from(contactListMembers).where(eq(contactListMembers.listId, listId));
+      recipientCount = members.length;
+    }
+    
+    const [campaign] = await db.insert(campaigns).values({
+      workspaceId,
+      name,
+      description,
+      channel,
+      subject,
+      content,
+      listId,
+      recipientCount,
+      scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
+      status: 'draft'
+    }).returning();
+    
+    res.status(201).json(campaign);
+  } catch (error) {
+    console.error("Create campaign error:", error);
+    res.status(500).json({ error: "Failed to create campaign" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/campaigns/:campaignId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { campaignId } = req.params;
+    const [campaign] = await db.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
+    if (!campaign) {
+      return res.status(404).json({ error: "Campaign not found" });
+    }
+    res.json(campaign);
+  } catch (error) {
+    console.error("Get campaign error:", error);
+    res.status(500).json({ error: "Failed to fetch campaign" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/campaigns/:campaignId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { campaignId } = req.params;
+    const { name, description, channel, subject, content, listId, scheduledAt, status } = req.body;
+    
+    const updateData: Record<string, unknown> = { updatedAt: new Date() };
+    if (name !== undefined) updateData.name = name;
+    if (description !== undefined) updateData.description = description;
+    if (channel !== undefined) updateData.channel = channel;
+    if (subject !== undefined) updateData.subject = subject;
+    if (content !== undefined) updateData.content = content;
+    if (status !== undefined) updateData.status = status;
+    if (scheduledAt !== undefined) updateData.scheduledAt = scheduledAt ? new Date(scheduledAt) : null;
+    
+    if (listId !== undefined) {
+      updateData.listId = listId;
+      if (listId) {
+        const members = await db.select().from(contactListMembers).where(eq(contactListMembers.listId, listId));
+        updateData.recipientCount = members.length;
+      } else {
+        updateData.recipientCount = 0;
+      }
+    }
+    
+    const [campaign] = await db.update(campaigns)
+      .set(updateData)
+      .where(eq(campaigns.id, campaignId))
+      .returning();
+    
+    if (!campaign) {
+      return res.status(404).json({ error: "Campaign not found" });
+    }
+    res.json(campaign);
+  } catch (error) {
+    console.error("Update campaign error:", error);
+    res.status(500).json({ error: "Failed to update campaign" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/campaigns/:campaignId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { campaignId } = req.params;
+    
+    await db.delete(campaignResults).where(eq(campaignResults.campaignId, campaignId));
+    await db.delete(campaignSteps).where(eq(campaignSteps.campaignId, campaignId));
+    
+    const [campaign] = await db.delete(campaigns).where(eq(campaigns.id, campaignId)).returning();
+    if (!campaign) {
+      return res.status(404).json({ error: "Campaign not found" });
+    }
+    res.json({ message: "Campaign deleted successfully" });
+  } catch (error) {
+    console.error("Delete campaign error:", error);
+    res.status(500).json({ error: "Failed to delete campaign" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/campaigns/:campaignId/send", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { campaignId } = req.params;
+    
+    const [campaign] = await db.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
+    if (!campaign) {
+      return res.status(404).json({ error: "Campaign not found" });
+    }
+    
+    if (!campaign.channel) {
+      return res.status(400).json({ error: "Campaign must have a channel selected" });
+    }
+    
+    if (!campaign.listId) {
+      return res.status(400).json({ error: "Campaign must have a recipient list" });
+    }
+    
+    if (!campaign.content) {
+      return res.status(400).json({ error: "Campaign must have content" });
+    }
+    
+    const members = await db.select({
+      contactId: contactListMembers.contactId,
+      email: contacts.email,
+      phone: contacts.phone,
+      name: contacts.name
+    })
+      .from(contactListMembers)
+      .innerJoin(contacts, eq(contactListMembers.contactId, contacts.id))
+      .where(eq(contactListMembers.listId, campaign.listId));
+    
+    let sentCount = 0;
+    
+    for (const member of members) {
+      try {
+        await db.insert(campaignResults).values({
+          campaignId: campaign.id,
+          contactId: member.contactId,
+          status: 'sent',
+          sentAt: new Date()
+        });
+        sentCount++;
+      } catch (err) {
+        console.error(`Failed to record send for contact ${member.contactId}:`, err);
+      }
+    }
+    
+    await db.update(campaigns)
+      .set({ 
+        status: 'sent', 
+        sentAt: new Date(),
+        sentCount,
+        updatedAt: new Date()
+      })
+      .where(eq(campaigns.id, campaignId));
+    
+    res.json({ 
+      success: true, 
+      message: `Campaign sent to ${sentCount} recipients`,
+      sentCount 
+    });
+  } catch (error) {
+    console.error("Send campaign error:", error);
+    res.status(500).json({ error: "Failed to send campaign" });
+  }
+});
+
 app.get("/api/workspaces/:workspaceId/lists", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
   try {
     const { workspaceId } = req.params;
@@ -842,6 +1193,87 @@ app.get("/api/workspaces/:workspaceId/lists", authenticateToken, requireWorkspac
   } catch (error) {
     console.error("Get lists error:", error);
     res.status(500).json({ error: "Failed to fetch lists" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/lists", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { name, description } = req.body;
+    
+    if (!name) {
+      return res.status(400).json({ error: "List name is required" });
+    }
+    
+    const [list] = await db.insert(contactLists).values({
+      workspaceId,
+      name,
+      description
+    }).returning();
+    
+    res.status(201).json(list);
+  } catch (error) {
+    console.error("Create list error:", error);
+    res.status(500).json({ error: "Failed to create list" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/lists/:listId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { listId } = req.params;
+    const result = await db.select({
+      contactId: contactListMembers.contactId,
+      addedAt: contactListMembers.addedAt,
+      name: contacts.name,
+      email: contacts.email,
+      phone: contacts.phone
+    })
+      .from(contactListMembers)
+      .innerJoin(contacts, eq(contactListMembers.contactId, contacts.id))
+      .where(eq(contactListMembers.listId, listId));
+    res.json(result);
+  } catch (error) {
+    console.error("Get list members error:", error);
+    res.status(500).json({ error: "Failed to fetch list members" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/lists/:listId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { listId } = req.params;
+    const { contactIds } = req.body;
+    
+    if (!contactIds || !Array.isArray(contactIds) || contactIds.length === 0) {
+      return res.status(400).json({ error: "Contact IDs are required" });
+    }
+    
+    const values = contactIds.map((contactId: string) => ({
+      listId,
+      contactId
+    }));
+    
+    await db.insert(contactListMembers).values(values).onConflictDoNothing();
+    
+    res.json({ message: `Added ${contactIds.length} contacts to list` });
+  } catch (error) {
+    console.error("Add list members error:", error);
+    res.status(500).json({ error: "Failed to add members to list" });
+  }
+});
+
+app.delete("/api/workspaces/:workspaceId/lists/:listId/members/:contactId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { listId, contactId } = req.params;
+    
+    await db.delete(contactListMembers)
+      .where(
+        sql`${contactListMembers.listId} = ${listId} AND ${contactListMembers.contactId} = ${contactId}`
+      );
+    
+    res.json({ message: "Contact removed from list" });
+  } catch (error) {
+    console.error("Remove list member error:", error);
+    res.status(500).json({ error: "Failed to remove member from list" });
   }
 });
 
