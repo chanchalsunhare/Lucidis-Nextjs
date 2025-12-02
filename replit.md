@@ -142,11 +142,18 @@ AppOwner (Lucidis)
    - Workflow trigger configuration
    - Agent-to-agent handoffs
 8. Channel adapters (SMS, Email, WhatsApp, Voice, Avatar, WebChat)
+9. Agent Management UI with:
+   - Agent list with visual cards
+   - Create agent modal (name, description, persona, instructions)
+   - Configure agent modal with tabs (General, Modalities, Channels, Knowledge)
+   - Modality toggles (Text, Voice, Avatar)
+   - Channel toggles (Email, SMS, WhatsApp, WebChat, Voice, Avatar)
+   - Knowledge source linking interface
+   - Delete confirmation
 
 ## Remaining Work
-1. Agent Management UI in frontend
-2. Workflow trigger execution engine
-3. Production build (Tailwind, error tracking)
+1. Workflow trigger execution engine
+2. Production build (Tailwind, error tracking)
 
 ## Running the App
 ```bash
