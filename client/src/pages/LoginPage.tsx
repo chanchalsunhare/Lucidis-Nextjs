@@ -114,7 +114,7 @@ export function LoginPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center mb-4">
-              <img src="/attached_assets/lucidis-logo-white.png" alt="Lucidis" className="h-12" />
+              <img src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" alt="Lucidis" className="h-12" />
             </div>
             <h1 className="text-xl text-slate-300">Reset your password</h1>
           </div>
@@ -216,7 +216,7 @@ export function LoginPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center mb-4">
-              <img src="/attached_assets/lucidis-logo-white.png" alt="Lucidis" className="h-12" />
+              <img src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" alt="Lucidis" className="h-12" />
             </div>
             <h1 className="text-xl text-slate-300">Two-Factor Authentication</h1>
             <p className="text-sm text-slate-500 mt-2">Enter the code from your authenticator app</p>
@@ -289,7 +289,7 @@ export function LoginPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center mb-4">
-              <img src="/attached_assets/lucidis-logo-white.png" alt="Lucidis" className="h-12" />
+              <img src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" alt="Lucidis" className="h-12" />
             </div>
             <h1 className="text-xl text-slate-300">Forgot your password?</h1>
             <p className="text-sm text-slate-500 mt-2">Enter your email and we'll send you a reset link</p>
@@ -370,7 +370,7 @@ export function LoginPage() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center mb-4">
             <img 
-              src="/attached_assets/lucidis-logo-white.png" 
+              src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" 
               alt="Lucidis" 
               className="h-12"
             />

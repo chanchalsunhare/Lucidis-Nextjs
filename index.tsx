@@ -2210,7 +2210,7 @@ const MainApp = () => {
     <div className="flex h-full w-full">
       <div className="w-64 bg-slate-900 text-white flex flex-col flex-shrink-0">
         <div className="p-6 flex items-center justify-center">
-          <img src="/attached_assets/lucidis-logo-white.png" alt="Lucidis" className="h-8" />
+          <img src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" alt="Lucidis" className="h-8" />
         </div>
         <SidebarDropdown label="ACCOUNT" items={account ? [account] : []} activeId={account?.id} onSelect={() => {}} />
         <SidebarDropdown label="WORKSPACE" items={workspaces} activeId={currentWorkspace?.id} onSelect={(ws: any) => setCurrentWorkspace(ws)} />
