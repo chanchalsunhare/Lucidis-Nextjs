@@ -25,6 +25,8 @@ export type StepType =
   | 'delay'
   | 'condition'
   | 'assign_agent'
+  | 'handoff'
+  | 'sentiment_analysis'
   | 'create_conversation'
   | 'add_tag'
   | 'remove_tag'
@@ -287,6 +289,12 @@ class WorkflowExecutor {
       
       case 'create_conversation':
         return await this.executeCreateConversation(config, context);
+      
+      case 'handoff':
+        return await this.executeHandoff(config, context);
+      
+      case 'sentiment_analysis':
+        return await this.executeSentimentAnalysis(config, context);
       
       default:
         return { success: true, message: `Step type ${step.type} not implemented` };
@@ -691,6 +699,114 @@ class WorkflowExecutor {
     };
 
     return { success: true, conversationId: conversation.id };
+  }
+
+  private async executeHandoff(config: Record<string, unknown>, context: WorkflowContext): Promise<Record<string, unknown>> {
+    const toAgentId = config.toAgentId as string;
+    const reason = config.reason as string || 'Workflow handoff';
+    
+    if (!toAgentId) {
+      return { success: false, error: 'No target agent specified for handoff' };
+    }
+
+    if (!context.conversation?.id) {
+      return { success: false, error: 'No conversation in context for handoff' };
+    }
+
+    try {
+      await db.insert(messages).values({
+        conversationId: context.conversation.id,
+        senderType: 'system',
+        content: `Conversation handed off to agent. Reason: ${reason}`,
+        metadata: {
+          type: 'handoff',
+          toAgentId,
+          reason,
+          fromWorkflow: context.workflowId,
+        }
+      });
+
+      context.variables.assignedAgentId = toAgentId;
+
+      return { 
+        success: true, 
+        message: `Handed off to agent ${toAgentId}`,
+        handoffDetails: { toAgentId, reason }
+      };
+    } catch (error: any) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  private async executeSentimentAnalysis(config: Record<string, unknown>, context: WorkflowContext): Promise<Record<string, unknown>> {
+    const text = config.text as string || '';
+    const saveToVariable = config.saveToVariable as string || 'sentiment';
+    
+    const interpolatedText = this.interpolateString(text, context);
+    
+    if (!interpolatedText) {
+      return { success: false, error: 'No text provided for sentiment analysis' };
+    }
+
+    try {
+      let sentiment = 'neutral';
+      let score = 0;
+
+      if (process.env.OPENAI_API_KEY) {
+        const OpenAI = require('openai');
+        const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+        
+        const response = await openai.chat.completions.create({
+          model: 'gpt-4o-mini',
+          messages: [
+            {
+              role: 'system',
+              content: 'Analyze the sentiment of the following text. Respond with a JSON object containing "sentiment" (positive, negative, or neutral) and "score" (a number from -1 to 1 where -1 is very negative and 1 is very positive). Only respond with the JSON object, no other text.'
+            },
+            {
+              role: 'user',
+              content: interpolatedText
+            }
+          ],
+          temperature: 0,
+        });
+
+        const result = JSON.parse(response.choices[0].message.content || '{"sentiment":"neutral","score":0}');
+        sentiment = result.sentiment || 'neutral';
+        score = result.score || 0;
+      } else {
+        const lowerText = interpolatedText.toLowerCase();
+        const positiveWords = ['great', 'thanks', 'thank', 'good', 'excellent', 'happy', 'love', 'wonderful', 'appreciate'];
+        const negativeWords = ['bad', 'terrible', 'awful', 'hate', 'angry', 'frustrated', 'disappointed', 'worst', 'problem', 'issue', 'complaint'];
+        
+        const positiveCount = positiveWords.filter(w => lowerText.includes(w)).length;
+        const negativeCount = negativeWords.filter(w => lowerText.includes(w)).length;
+        
+        if (positiveCount > negativeCount) {
+          sentiment = 'positive';
+          score = Math.min(positiveCount * 0.2, 1);
+        } else if (negativeCount > positiveCount) {
+          sentiment = 'negative';
+          score = Math.max(negativeCount * -0.2, -1);
+        }
+      }
+
+      context.variables[saveToVariable] = { 
+        result: sentiment, 
+        score,
+        analyzedText: interpolatedText.substring(0, 100) 
+      };
+
+      return { 
+        success: true, 
+        sentiment,
+        score,
+        savedTo: saveToVariable
+      };
+    } catch (error: any) {
+      context.variables[saveToVariable] = { result: 'neutral', score: 0, error: error.message };
+      return { success: true, sentiment: 'neutral', score: 0, fallback: true };
+    }
   }
 
   async getWorkflowsByTrigger(

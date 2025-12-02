@@ -1,18 +1,6 @@
 import './client/src/index.css';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
-import ReactFlow, { 
-  MiniMap, 
-  Controls, 
-  Background, 
-  useNodesState, 
-  useEdgesState, 
-  addEdge,
-  Connection,
-  Edge,
-  Node,
-  ReactFlowProvider
-} from 'reactflow';
 import {
   MessageSquare,
   Users,
@@ -1050,25 +1038,47 @@ const FormsView = () => {
 };
 
 const WorkflowsView = () => {
-  const { workflows, isLoading, create } = useWorkflows();
+  const { currentWorkspace } = useAuth();
+  const workspaceId = currentWorkspace?.id;
+  const { workflows, isLoading, create, refresh } = useWorkflows();
   const [view, setView] = useState<'list' | 'builder'>('list');
   const [activeWf, setActiveWf] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
-  
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
-  const onConnect = useCallback((params: Connection) => setEdges((eds) => addEdge(params, eds)), [setEdges]);
+  const [agents, setAgents] = useState<any[]>([]);
+  const [contactLists, setContactLists] = useState<any[]>([]);
+  const [forms, setForms] = useState<any[]>([]);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
+  const [workflowRuns, setWorkflowRuns] = useState<any[]>([]);
+  const [showRuns, setShowRuns] = useState(false);
 
   useEffect(() => {
-    if(activeWf?.definition) {
-      setNodes(activeWf.definition.nodes || []);
-      setEdges(activeWf.definition.edges || []);
-    }
-  }, [activeWf, setNodes, setEdges]);
+    const loadData = async () => {
+      if (!workspaceId) return;
+      try {
+        const { api } = await import('./client/src/lib/api');
+        const [agentsData, listsData, formsData] = await Promise.all([
+          api.getAgents(workspaceId),
+          api.getLists(workspaceId),
+          api.getForms(workspaceId),
+        ]);
+        setAgents(agentsData);
+        setContactLists(listsData);
+        setForms(formsData);
+      } catch (err) {
+        console.error('Failed to load data for workflow builder:', err);
+      }
+    };
+    loadData();
+  }, [workspaceId]);
 
   const handleCreate = async () => {
     setError(null);
-    const result = await create({ name: 'New Workflow', definition: { nodes: [{id:'1', type:'input', data:{label:'Trigger'}, position:{x:250,y:5}}], edges: [] } });
+    const initialDef = { 
+      steps: [], 
+      entryStepId: null,
+      variables: {}
+    };
+    const result = await create({ name: 'New Workflow', definition: initialDef });
     if (result.error) {
       setError(result.error);
     } else if (result.workflow) {
@@ -1077,51 +1087,199 @@ const WorkflowsView = () => {
     }
   };
 
+  const handleDelete = async (workflowId: string) => {
+    if (!workspaceId) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.deleteWorkflow(workspaceId, workflowId);
+      refresh();
+      setShowDeleteConfirm(null);
+    } catch (err) {
+      console.error('Failed to delete workflow:', err);
+    }
+  };
+
+  const handleToggle = async (wf: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!workspaceId) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.toggleWorkflow(workspaceId, wf.id);
+      refresh();
+    } catch (err) {
+      console.error('Failed to toggle workflow:', err);
+    }
+  };
+
+  const handleTrigger = async (wf: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!workspaceId) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.triggerWorkflow(workspaceId, wf.id);
+      refresh();
+    } catch (err) {
+      console.error('Failed to trigger workflow:', err);
+    }
+  };
+
+  const handleViewRuns = async (wf: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!workspaceId) return;
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const runs = await api.getWorkflowRuns(workspaceId, wf.id);
+      setWorkflowRuns(runs);
+      setActiveWf(wf);
+      setShowRuns(true);
+    } catch (err) {
+      console.error('Failed to get workflow runs:', err);
+    }
+  };
+
+  const handleSave = async (updatedWorkflow: any) => {
+    setActiveWf(updatedWorkflow);
+    refresh();
+  };
+
   if (isLoading) return <LoadingSpinner />;
+
+  if (view === 'builder' && activeWf && workspaceId) {
+    const { WorkflowBuilder } = require('./client/src/components/WorkflowBuilder');
+    return (
+      <WorkflowBuilder
+        workspaceId={workspaceId}
+        workflow={activeWf}
+        onBack={() => { setView('list'); setActiveWf(null); refresh(); }}
+        onSave={handleSave}
+        agents={agents}
+        contactLists={contactLists}
+        forms={forms}
+      />
+    );
+  }
 
   return (
     <div className="flex h-full bg-gray-50">
-      {view === 'list' ? (
-        <div className="flex-1 p-8 overflow-y-auto">
-          <div className="flex justify-between items-center mb-8">
+      <div className="flex-1 p-8 overflow-y-auto">
+        <div className="flex justify-between items-center mb-8">
+          <div>
             <h2 className="text-2xl font-bold text-gray-900">Workflows</h2>
-            <button onClick={handleCreate} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 flex items-center gap-2"><Plus className="w-4 h-4" /> New Workflow</button>
+            <p className="text-sm text-gray-500 mt-1">Automate processes with visual workflow builder</p>
           </div>
-          {error && <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded border border-red-200">{error}</div>}
-          {workflows.length === 0 ? (
-            <EmptyState icon={WorkflowIcon} title="No workflows yet" description="Create automated workflows to streamline operations" action="Create Workflow" onAction={handleCreate} />
-          ) : (
-            <div className="grid grid-cols-2 gap-6">
-              {workflows.map(wf => (
-                <div key={wf.id} className="bg-white p-6 rounded-xl shadow-sm border cursor-pointer hover:shadow-md transition-shadow" onClick={() => { setActiveWf(wf); setView('builder'); }}>
-                  <div className="flex justify-between mb-2">
-                    <WorkflowIcon className="w-6 h-6 text-purple-500" />
-                    <Badge variant={wf.status === 'active' ? 'success' : 'neutral'}>{wf.status}</Badge>
-                  </div>
-                  <h3 className="font-bold text-lg">{wf.name}</h3>
-                  <p className="text-sm text-gray-500">{wf.description || 'No description'}</p>
-                </div>
-              ))}
-            </div>
-          )}
+          <button onClick={handleCreate} className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2">
+            <Plus className="w-4 h-4" /> New Workflow
+          </button>
         </div>
-      ) : (
-        <div className="flex flex-col flex-1 h-full">
-          <div className="h-14 border-b bg-white flex items-center justify-between px-6 z-10">
-            <div className="flex items-center gap-4">
-              <button onClick={() => setView('list')}><ArrowRight className="w-5 h-5 rotate-180" /></button>
-              <span className="font-bold text-lg">{activeWf?.name}</span>
-            </div>
-            <button className="bg-blue-600 text-white px-3 py-1 rounded text-sm">Save</button>
+        {error && <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded border border-red-200">{error}</div>}
+        {workflows.length === 0 ? (
+          <EmptyState icon={WorkflowIcon} title="No workflows yet" description="Create automated workflows to streamline operations" action="Create Workflow" onAction={handleCreate} />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {workflows.map(wf => (
+              <div key={wf.id} className="bg-white p-6 rounded-xl shadow-sm border cursor-pointer hover:shadow-md transition-shadow group" onClick={() => { setActiveWf(wf); setView('builder'); }}>
+                <div className="flex justify-between items-start mb-3">
+                  <div className="p-2 bg-purple-50 rounded-lg">
+                    <WorkflowIcon className="w-5 h-5 text-purple-500" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={wf.status === 'active' ? 'success' : 'neutral'}>{wf.status}</Badge>
+                    <div className="relative">
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(wf.id); }}
+                        className="p-1 hover:bg-gray-100 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <MoreVertical className="w-4 h-4 text-gray-400" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <h3 className="font-bold text-lg mb-1">{wf.name}</h3>
+                <p className="text-sm text-gray-500 mb-4">{wf.description || 'No description'}</p>
+                <div className="flex items-center gap-2 pt-3 border-t">
+                  <button
+                    onClick={(e) => handleToggle(wf, e)}
+                    className={`flex-1 py-1.5 rounded text-xs font-medium ${wf.status === 'active' ? 'bg-gray-100 text-gray-600 hover:bg-gray-200' : 'bg-green-50 text-green-600 hover:bg-green-100'}`}
+                  >
+                    {wf.status === 'active' ? 'Deactivate' : 'Activate'}
+                  </button>
+                  <button
+                    onClick={(e) => handleTrigger(wf, e)}
+                    className="flex-1 py-1.5 rounded text-xs font-medium bg-blue-50 text-blue-600 hover:bg-blue-100"
+                  >
+                    Run Now
+                  </button>
+                  <button
+                    onClick={(e) => handleViewRuns(wf, e)}
+                    className="flex-1 py-1.5 rounded text-xs font-medium bg-purple-50 text-purple-600 hover:bg-purple-100"
+                  >
+                    History
+                  </button>
+                </div>
+                {wf.lastRun && (
+                  <div className="mt-2 text-xs text-gray-400">
+                    Last run: {new Date(wf.lastRun).toLocaleString()}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
-          <div className="flex-1 h-full w-full relative">
-            <ReactFlowProvider>
-              <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} fitView>
-                <Background />
-                <Controls />
-                <MiniMap />
-              </ReactFlow>
-            </ReactFlowProvider>
+        )}
+      </div>
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl p-6 w-full max-w-sm shadow-xl">
+            <h3 className="text-lg font-bold mb-2">Delete Workflow?</h3>
+            <p className="text-sm text-gray-500 mb-6">This action cannot be undone. All workflow history will be deleted.</p>
+            <div className="flex justify-end gap-3">
+              <button onClick={() => setShowDeleteConfirm(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">Cancel</button>
+              <button onClick={() => handleDelete(showDeleteConfirm)} className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700">Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRuns && activeWf && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[80vh] shadow-xl flex flex-col">
+            <div className="p-4 border-b flex items-center justify-between">
+              <h3 className="text-lg font-bold">Run History: {activeWf.name}</h3>
+              <button onClick={() => { setShowRuns(false); setWorkflowRuns([]); }} className="p-1 hover:bg-gray-100 rounded">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4">
+              {workflowRuns.length === 0 ? (
+                <div className="text-center py-8 text-gray-500">No runs yet</div>
+              ) : (
+                <div className="space-y-3">
+                  {workflowRuns.map(run => (
+                    <div key={run.id} className="p-4 border rounded-lg">
+                      <div className="flex items-center justify-between mb-2">
+                        <Badge variant={run.status === 'completed' ? 'success' : run.status === 'failed' ? 'error' : 'neutral'}>
+                          {run.status}
+                        </Badge>
+                        <span className="text-xs text-gray-400">{new Date(run.startedAt).toLocaleString()}</span>
+                      </div>
+                      <div className="text-sm">
+                        <span className="text-gray-500">Trigger:</span> {run.triggerType}
+                      </div>
+                      {run.error && (
+                        <div className="mt-2 p-2 bg-red-50 text-red-600 text-xs rounded">
+                          {run.error}
+                        </div>
+                      )}
+                      {run.completedAt && (
+                        <div className="mt-2 text-xs text-gray-400">
+                          Completed: {new Date(run.completedAt).toLocaleString()}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

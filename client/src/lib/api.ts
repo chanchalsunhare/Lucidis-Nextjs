@@ -414,6 +414,46 @@ class ApiClient {
     });
   }
 
+  async getWorkflow(workspaceId: string, workflowId: string) {
+    return this.request<Workflow>(`/workspaces/${workspaceId}/workflows/${workflowId}`);
+  }
+
+  async updateWorkflow(workspaceId: string, workflowId: string, data: { 
+    name?: string; 
+    definition?: unknown;
+    triggerConfig?: unknown;
+    status?: string;
+    description?: string;
+  }) {
+    return this.request<Workflow>(`/workspaces/${workspaceId}/workflows/${workflowId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async deleteWorkflow(workspaceId: string, workflowId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/workflows/${workflowId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async triggerWorkflow(workspaceId: string, workflowId: string, context?: Record<string, unknown>) {
+    return this.request<{ runId: string; status: string }>(`/workspaces/${workspaceId}/workflows/${workflowId}/trigger`, {
+      method: 'POST',
+      body: { context },
+    });
+  }
+
+  async getWorkflowRuns(workspaceId: string, workflowId: string) {
+    return this.request<WorkflowRun[]>(`/workspaces/${workspaceId}/workflows/${workflowId}/runs`);
+  }
+
+  async toggleWorkflow(workspaceId: string, workflowId: string) {
+    return this.request<Workflow>(`/workspaces/${workspaceId}/workflows/${workflowId}/toggle`, {
+      method: 'POST',
+    });
+  }
+
   async getKnowledgeSources(workspaceId: string) {
     return this.request<KnowledgeSource[]>(`/workspaces/${workspaceId}/knowledge`);
   }
@@ -994,6 +1034,19 @@ export interface Workflow {
   triggerConfig: unknown;
   lastRun: string | null;
   createdAt: string;
+}
+
+export interface WorkflowRun {
+  id: string;
+  workflowId: string;
+  workspaceId: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  triggerType: string;
+  triggerData: unknown;
+  results: unknown;
+  startedAt: string;
+  completedAt: string | null;
+  error: string | null;
 }
 
 export interface KnowledgeSource {
