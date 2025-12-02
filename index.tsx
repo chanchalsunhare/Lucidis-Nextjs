@@ -1,3 +1,4 @@
+import './client/src/index.css';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import ReactFlow, { 

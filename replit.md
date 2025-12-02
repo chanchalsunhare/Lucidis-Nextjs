@@ -4,14 +4,15 @@
 Lucidis is an AI-powered citizen relationship management platform built for government and education. It provides unified inbox communication, task management, form building, workflow automation, and multi-modal AI agents (text, voice, avatar).
 
 ## Current State
-- **Phase**: Two-Factor Authentication Complete
+- **Phase**: Workflow Execution Engine Complete
 - **Backend**: Node.js/Express server with JWT authentication, multi-tenant security
 - **Database**: PostgreSQL with Drizzle ORM and pgvector for embeddings
-- **Frontend**: React with real backend API integration
+- **Frontend**: React with real backend API integration, Tailwind CSS (PostCSS)
 - **Real-time**: Socket.io for live updates with auth
 - **Voice AI**: ElevenLabs Flash v2.5 for TTS/STT
 - **Avatar AI**: Tavus CVI integration for video avatar conversations
 - **RAG**: OpenAI embeddings with pgvector semantic search
+- **Workflows**: Event-driven workflow automation engine
 
 ## Architecture
 
@@ -108,6 +109,16 @@ AppOwner (Lucidis)
 - `GET /api/workspaces/:id/avatar/replicas` - List replicas
 - `POST /api/workspaces/:id/avatar/conversations` - Start conversation
 
+**Workflows**
+- `GET /api/workspaces/:id/workflows` - List workflows
+- `POST /api/workspaces/:id/workflows` - Create workflow
+- `GET /api/workspaces/:id/workflows/:workflowId` - Get workflow details
+- `PATCH /api/workspaces/:id/workflows/:workflowId` - Update workflow
+- `DELETE /api/workspaces/:id/workflows/:workflowId` - Delete workflow
+- `POST /api/workspaces/:id/workflows/:workflowId/trigger` - Manually trigger workflow
+- `GET /api/workspaces/:id/workflows/:workflowId/runs` - Get workflow run history
+- `POST /api/workspaces/:id/workflows/:workflowId/toggle` - Toggle workflow active/inactive
+
 ### Environment Variables
 - `DATABASE_URL` - PostgreSQL connection string
 - `JWT_SECRET` - Secret for JWT token signing
@@ -198,11 +209,22 @@ AppOwner (Lucidis)
     - Settings UI to enable/disable 2FA
     - View and regenerate backup codes
     - Password verification for disabling 2FA
+17. Workflow Execution Engine:
+    - Step types: send_email, send_sms, send_whatsapp, create_task, update_contact, add_to_list, remove_from_list, webhook, ai_response, delay, condition, assign_agent, add_tag, remove_tag, notify_user, create_conversation
+    - Trigger types: form_submission, message_received, scheduled, manual, keyword, intent, contact_created, contact_updated
+    - Workflow context with variable interpolation (e.g., {{contact.name}})
+    - Workflow run history tracking with status, timing, and results
+    - Event-driven triggers (form submissions, incoming messages)
+    - Conditional branching with success/failure paths
+    - Maximum step limit protection (100 steps)
+18. Tailwind CSS Production Setup:
+    - Migrated from CDN to proper PostCSS configuration
+    - @tailwindcss/postcss plugin with autoprefixer
+    - Tailwind config with content paths for all source files
+    - Custom theme colors for sidebar and primary palette
 
 ## Remaining Work
-1. Workflow trigger execution engine
-2. Production build (Tailwind, error tracking)
-3. Stripe billing integration
+1. Stripe billing integration
 
 ## Running the App
 ```bash

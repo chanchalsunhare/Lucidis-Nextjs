@@ -313,12 +313,18 @@ export const workflows = pgTable("workflows", {
 export const workflowRuns = pgTable("workflow_runs", {
   id: uuid("id").primaryKey().defaultRandom(),
   workflowId: uuid("workflow_id").references(() => workflows.id).notNull(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
   status: varchar("status", { length: 50 }).default("running"),
   startedAt: timestamp("started_at").defaultNow(),
   completedAt: timestamp("completed_at"),
   result: jsonb("result"),
   error: text("error"),
-});
+  triggerType: varchar("trigger_type", { length: 50 }),
+  triggerData: jsonb("trigger_data"),
+}, (table) => [
+  index("workflow_runs_workspace_idx").on(table.workspaceId),
+  index("workflow_runs_workflow_idx").on(table.workflowId),
+]);
 
 export const knowledgeSources = pgTable("knowledge_sources", {
   id: uuid("id").primaryKey().defaultRandom(),

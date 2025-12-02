@@ -970,6 +970,16 @@ app.post("/api/conversations/:conversationId/messages", authenticateToken, async
     
     io.to(`workspace:${conv.workspaceId}`).emit("new_message", message);
     
+    if (senderType === 'contact' || senderType === 'customer') {
+      workflowExecutor.triggerByEvent(conv.workspaceId, 'message_received', {
+        conversationId: conv.id,
+        contactId: conv.contactId,
+        message: content,
+        channel: conv.channel,
+        messageId: message.id,
+      }).catch(err => console.error('Message workflow trigger error:', err));
+    }
+    
     res.status(201).json(message);
   } catch (error) {
     console.error("Send message error:", error);

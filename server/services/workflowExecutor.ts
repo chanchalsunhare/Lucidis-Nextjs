@@ -115,7 +115,10 @@ class WorkflowExecutor {
 
     const [run] = await db.insert(workflowRuns).values({
       workflowId,
+      workspaceId,
       status: 'running',
+      triggerType,
+      triggerData: triggerData,
     }).returning();
 
     const context: WorkflowContext = {
