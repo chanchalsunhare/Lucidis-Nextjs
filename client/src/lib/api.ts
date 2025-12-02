@@ -998,4 +998,22 @@ export interface WorkspaceHierarchy {
   }>;
 }
 
+export interface UserMemberships {
+  workspaces: Array<{
+    workspaceId: string;
+    role: string;
+    workspace: { id: string; name: string };
+  }>;
+  departments: Array<{
+    departmentId: string;
+    role: string;
+    department: { id: string; name: string; workspaceId: string };
+  }>;
+  teams: Array<{
+    teamId: string;
+    role: string;
+    team: { id: string; name: string; departmentId: string };
+  }>;
+}
+
 export const api = new ApiClient();
