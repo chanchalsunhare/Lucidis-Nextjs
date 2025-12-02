@@ -4,7 +4,7 @@
 Lucidis is an AI-powered citizen relationship management platform built for government and education. It provides unified inbox communication, task management, form building, workflow automation, and multi-modal AI agents (text, voice, avatar).
 
 ## Current State
-- **Phase**: Workflow Execution Engine Complete
+- **Phase**: Visual Workflow Builder Complete
 - **Backend**: Node.js/Express server with JWT authentication, multi-tenant security
 - **Database**: PostgreSQL with Drizzle ORM and pgvector for embeddings
 - **Frontend**: React with real backend API integration, Tailwind CSS (PostCSS)
