@@ -481,6 +481,35 @@ class ApiClient {
     });
   }
 
+  async getKnowledgeSource(workspaceId: string, sourceId: string) {
+    return this.request<KnowledgeSource>(`/workspaces/${workspaceId}/knowledge/${sourceId}`);
+  }
+
+  async crawlUrl(workspaceId: string, data: { url: string; name?: string; schedule?: string }) {
+    return this.request<{ sourceId: string; jobId: string }>(`/workspaces/${workspaceId}/knowledge/crawl-url`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateKnowledgeSource(workspaceId: string, sourceId: string, data: { name?: string; crawlSchedule?: string }) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/knowledge/${sourceId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async recrawlSource(workspaceId: string, sourceId: string) {
+    return this.request<{ jobId: string }>(`/workspaces/${workspaceId}/knowledge/${sourceId}/recrawl`, {
+      method: 'POST',
+    });
+  }
+
+  async getCrawlJobs(workspaceId: string, sourceId: string, limit?: number) {
+    const params = limit ? `?limit=${limit}` : '';
+    return this.request<CrawlJob[]>(`/workspaces/${workspaceId}/knowledge/${sourceId}/crawl-jobs${params}`);
+  }
+
   async searchKnowledge(workspaceId: string, query: string, topK?: number) {
     return this.request<SearchResult[]>(`/workspaces/${workspaceId}/knowledge/search`, {
       method: 'POST',
@@ -1055,8 +1084,32 @@ export interface KnowledgeSource {
   type: string;
   name: string;
   detail: string | null;
+  fullContent: string | null;
+  sourceUrl: string | null;
   status: string;
+  crawlStatus: string | null;
+  crawlSchedule: string | null;
   lastIndexed: string | null;
+  lastCrawledAt: string | null;
+  nextCrawlAt: string | null;
+  crawlError: string | null;
+  chunkCount: number | null;
+  createdAt: string;
+  updatedAt: string | null;
+}
+
+export interface CrawlJob {
+  id: string;
+  sourceId: string;
+  workspaceId: string;
+  jobType: string;
+  status: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  pagesProcessed: number | null;
+  chunksCreated: number | null;
+  error: string | null;
+  metadata: Record<string, unknown> | null;
   createdAt: string;
 }
 

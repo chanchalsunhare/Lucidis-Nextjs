@@ -332,9 +332,18 @@ export const knowledgeSources = pgTable("knowledge_sources", {
   type: varchar("type", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   detail: text("detail"),
+  fullContent: text("full_content"),
+  sourceUrl: varchar("source_url", { length: 2000 }),
   status: varchar("status", { length: 50 }).default("pending"),
+  crawlStatus: varchar("crawl_status", { length: 50 }),
+  crawlSchedule: varchar("crawl_schedule", { length: 50 }).default("none"),
   lastIndexed: timestamp("last_indexed"),
+  lastCrawledAt: timestamp("last_crawled_at"),
+  nextCrawlAt: timestamp("next_crawl_at"),
+  crawlError: text("crawl_error"),
+  chunkCount: integer("chunk_count").default(0),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const knowledgeChunks = pgTable("knowledge_chunks", {
@@ -348,6 +357,24 @@ export const knowledgeChunks = pgTable("knowledge_chunks", {
 }, (table) => [
   index("knowledge_chunks_embedding_idx").using("hnsw", table.embedding.op("vector_cosine_ops")),
   index("knowledge_chunks_workspace_idx").on(table.workspaceId),
+]);
+
+export const crawlJobs = pgTable("crawl_jobs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sourceId: uuid("source_id").references(() => knowledgeSources.id).notNull(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
+  jobType: varchar("job_type", { length: 50 }).notNull(),
+  status: varchar("status", { length: 50 }).default("pending"),
+  startedAt: timestamp("started_at"),
+  completedAt: timestamp("completed_at"),
+  pagesProcessed: integer("pages_processed").default(0),
+  chunksCreated: integer("chunks_created").default(0),
+  error: text("error"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("crawl_jobs_source_idx").on(table.sourceId),
+  index("crawl_jobs_workspace_idx").on(table.workspaceId),
 ]);
 
 export const campaigns = pgTable("campaigns", {
@@ -696,6 +723,11 @@ export const knowledgeChunksRelations = relations(knowledgeChunks, ({ one }) => 
   source: one(knowledgeSources, { fields: [knowledgeChunks.sourceId], references: [knowledgeSources.id] }),
 }));
 
+export const crawlJobsRelations = relations(crawlJobs, ({ one }) => ({
+  source: one(knowledgeSources, { fields: [crawlJobs.sourceId], references: [knowledgeSources.id] }),
+  workspace: one(workspaces, { fields: [crawlJobs.workspaceId], references: [workspaces.id] }),
+}));
+
 export const campaignsRelations = relations(campaigns, ({ one, many }) => ({
   workspace: one(workspaces, { fields: [campaigns.workspaceId], references: [workspaces.id] }),
   steps: many(campaignSteps),
@@ -798,6 +830,8 @@ export type KnowledgeSource = typeof knowledgeSources.$inferSelect;
 export type InsertKnowledgeSource = typeof knowledgeSources.$inferInsert;
 export type KnowledgeChunk = typeof knowledgeChunks.$inferSelect;
 export type InsertKnowledgeChunk = typeof knowledgeChunks.$inferInsert;
+export type CrawlJob = typeof crawlJobs.$inferSelect;
+export type InsertCrawlJob = typeof crawlJobs.$inferInsert;
 export type Campaign = typeof campaigns.$inferSelect;
 export type InsertCampaign = typeof campaigns.$inferInsert;
 export type ContactList = typeof contactLists.$inferSelect;

@@ -8,15 +8,17 @@ import { db } from "./db";
 import { 
   accounts, workspaces, users, userWorkspaces, contacts, conversations, messages, tasks, forms, workflows, workflowRuns, knowledgeSources, campaigns, contactLists,
   departments, teams, userDepartments, userTeams, invitations, activityLog, passwordResetTokens,
+  formSubmissions, contactListMembers, campaignResults, campaignSteps,
 } from "../shared/schema";
 import crypto from "crypto";
 import { authenticator } from "otplib";
 import QRCode from "qrcode";
-import { eq, desc, and, inArray } from "drizzle-orm";
+import { eq, desc, and, inArray, sql } from "drizzle-orm";
 import { elevenlabsService } from './services/elevenlabs';
 import { tavusService } from './services/tavus';
 import { ragService } from './services/rag';
 import { workflowExecutor } from './services/workflowExecutor';
+import { webScraperService } from './services/webScraper';
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 
@@ -1213,7 +1215,6 @@ app.post("/api/public/forms/:slug/submit", async (req: Request, res: Response) =
           name: contactInfo.name || 'Anonymous',
           email: contactInfo.email,
           phone: contactInfo.phone,
-          source: 'form'
         }).returning();
         contactId = newContact.id;
       }
@@ -1911,6 +1912,102 @@ app.post("/api/workspaces/:workspaceId/knowledge/search", authenticateToken, req
   } catch (error) {
     console.error("Search knowledge error:", error);
     res.status(500).json({ error: "Failed to search knowledge" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/knowledge/crawl-url", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!OPENAI_API_KEY) {
+      return res.status(503).json({ error: "AI features not configured" });
+    }
+    const { workspaceId } = req.params;
+    const { url, name, schedule } = req.body;
+    
+    if (!url) {
+      return res.status(400).json({ error: "URL is required" });
+    }
+
+    try {
+      new URL(url);
+    } catch {
+      return res.status(400).json({ error: "Invalid URL format" });
+    }
+    
+    const result = await webScraperService.createSourceFromUrl(workspaceId, url, name, schedule || 'none');
+    io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
+    res.status(201).json(result);
+  } catch (error) {
+    console.error("Crawl URL error:", error);
+    res.status(500).json({ error: "Failed to crawl URL" });
+  }
+});
+
+app.patch("/api/workspaces/:workspaceId/knowledge/:sourceId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, sourceId } = req.params;
+    const { name, crawlSchedule } = req.body;
+    
+    const updates: Record<string, any> = { updatedAt: new Date() };
+    if (name !== undefined) updates.name = name;
+    if (crawlSchedule !== undefined) {
+      await webScraperService.updateSourceSchedule(sourceId, workspaceId, crawlSchedule);
+    }
+    
+    if (Object.keys(updates).length > 1) {
+      await db.update(knowledgeSources)
+        .set(updates)
+        .where(and(eq(knowledgeSources.id, sourceId), eq(knowledgeSources.workspaceId, workspaceId)));
+    }
+    
+    io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Update knowledge source error:", error);
+    res.status(500).json({ error: "Failed to update knowledge source" });
+  }
+});
+
+app.post("/api/workspaces/:workspaceId/knowledge/:sourceId/recrawl", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!OPENAI_API_KEY) {
+      return res.status(503).json({ error: "AI features not configured" });
+    }
+    const { workspaceId, sourceId } = req.params;
+    const result = await webScraperService.recrawlSource(sourceId, workspaceId);
+    io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
+    res.json(result);
+  } catch (error: any) {
+    console.error("Recrawl error:", error);
+    res.status(500).json({ error: error.message || "Failed to recrawl source" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/knowledge/:sourceId/crawl-jobs", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, sourceId } = req.params;
+    const limit = parseInt(req.query.limit as string) || 10;
+    const jobs = await webScraperService.getCrawlJobs(sourceId, workspaceId, limit);
+    res.json(jobs);
+  } catch (error) {
+    console.error("Get crawl jobs error:", error);
+    res.status(500).json({ error: "Failed to get crawl jobs" });
+  }
+});
+
+app.get("/api/workspaces/:workspaceId/knowledge/:sourceId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, sourceId } = req.params;
+    const [source] = await db.select()
+      .from(knowledgeSources)
+      .where(and(eq(knowledgeSources.id, sourceId), eq(knowledgeSources.workspaceId, workspaceId)));
+    
+    if (!source) {
+      return res.status(404).json({ error: "Knowledge source not found" });
+    }
+    res.json(source);
+  } catch (error) {
+    console.error("Get knowledge source error:", error);
+    res.status(500).json({ error: "Failed to get knowledge source" });
   }
 });
 
@@ -3451,6 +3548,10 @@ io.on("connection", async (socket) => {
 const PORT = process.env.PORT || 3001;
 httpServer.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  
+  if (OPENAI_API_KEY) {
+    webScraperService.startCrawlScheduler(60000);
+  }
 });
 
 export { app, io };

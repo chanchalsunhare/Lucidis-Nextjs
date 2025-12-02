@@ -222,6 +222,19 @@ AppOwner (Lucidis)
     - @tailwindcss/postcss plugin with autoprefixer
     - Tailwind config with content paths for all source files
     - Custom theme colors for sidebar and primary palette
+19. Visual Workflow Builder:
+    - Drag-and-drop ReactFlow interface with 17+ node types
+    - Configuration panels for all step types
+    - Trigger configuration for all event types
+    - Integration with agents, CRM, and forms
+    - Workflow run history and status tracking
+20. Enhanced Knowledge Base:
+    - Web URL crawling with automatic content extraction
+    - Scheduled auto-recrawl (hourly, daily, weekly, monthly)
+    - Crawl job history and status tracking
+    - Source type filtering (Websites, Documents, FAQs, Policies)
+    - Light theme UI matching platform design
+    - Real-time status updates during crawling/indexing
 
 ## Remaining Work
 1. Stripe billing integration
