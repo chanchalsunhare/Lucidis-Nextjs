@@ -85,6 +85,7 @@ import { LoginPage } from './client/src/pages/LoginPage';
 import { useVoice } from './client/src/hooks/useVoice';
 import { AvatarModal } from './client/src/components/AvatarModal';
 import { KnowledgeView } from './client/src/components/KnowledgeView';
+import { AgentsView } from './client/src/components/AgentsView';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -690,6 +691,7 @@ const MainApp = () => {
   const NAV_ITEMS = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
     { id: 'inbox', label: 'Inbox', icon: MessageSquare },
+    { id: 'agents', label: 'AI Agents', icon: Bot },
     { id: 'tasks', label: 'Tasks', icon: CheckSquare },
     { id: 'contacts', label: 'Contacts', icon: Users },
     { id: 'lists', label: 'Lists', icon: ListIcon },
@@ -732,6 +734,7 @@ const MainApp = () => {
       <div className="flex-1 overflow-hidden bg-gray-50 relative">
         {currentView === 'dashboard' && <DashboardView />}
         {currentView === 'inbox' && <InboxView />}
+        {currentView === 'agents' && <AgentsView />}
         {currentView === 'tasks' && <TasksView />}
         {currentView === 'contacts' && <ContactsView />}
         {currentView === 'lists' && <ListsView />}

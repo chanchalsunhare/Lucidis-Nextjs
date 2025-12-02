@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { api, Contact, Conversation, Task, Form, Workflow, Message } from '../lib/api';
+import { api, Contact, Conversation, Task, Form, Workflow, Message, Agent, KnowledgeSource, GlobalKnowledgeSource } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
 export function useContacts() {
@@ -250,4 +250,198 @@ export function useWorkflows() {
   };
 
   return { workflows, isLoading, error, refresh, create };
+}
+
+export function useAgents() {
+  const { currentWorkspace, isAuthenticated } = useAuth();
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!currentWorkspace || !isAuthenticated) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await api.getAgents(currentWorkspace.id);
+      setAgents(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load agents');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentWorkspace, isAuthenticated]);
+
+  useEffect(() => {
+    if (currentWorkspace && isAuthenticated) {
+      refresh();
+    }
+  }, [refresh, currentWorkspace, isAuthenticated]);
+
+  const create = async (data: {
+    name: string;
+    description?: string;
+    persona?: string;
+    instructions?: string;
+  }): Promise<{ agent?: Agent; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      const agent = await api.createAgent(currentWorkspace.id, data);
+      setAgents(prev => [agent, ...prev]);
+      return { agent };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to create agent';
+      return { error: errorMsg };
+    }
+  };
+
+  const update = async (agentId: string, data: Partial<{
+    name: string;
+    description: string;
+    persona: string;
+    instructions: string;
+    status: string;
+  }>): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.updateAgent(currentWorkspace.id, agentId, data);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to update agent';
+      return { error: errorMsg };
+    }
+  };
+
+  const remove = async (agentId: string): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.deleteAgent(currentWorkspace.id, agentId);
+      setAgents(prev => prev.filter(a => a.id !== agentId));
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to delete agent';
+      return { error: errorMsg };
+    }
+  };
+
+  const toggleModality = async (agentId: string, modality: string, enabled: boolean): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.toggleAgentModality(currentWorkspace.id, agentId, modality, enabled);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to toggle modality';
+      return { error: errorMsg };
+    }
+  };
+
+  const toggleChannel = async (agentId: string, channel: string, enabled: boolean): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.toggleAgentChannel(currentWorkspace.id, agentId, channel, enabled);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to toggle channel';
+      return { error: errorMsg };
+    }
+  };
+
+  const linkKnowledge = async (agentId: string, knowledgeSourceId: string): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.linkAgentKnowledge(currentWorkspace.id, agentId, knowledgeSourceId);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to link knowledge';
+      return { error: errorMsg };
+    }
+  };
+
+  const unlinkKnowledge = async (agentId: string, knowledgeSourceId: string): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.unlinkAgentKnowledge(currentWorkspace.id, agentId, knowledgeSourceId);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to unlink knowledge';
+      return { error: errorMsg };
+    }
+  };
+
+  return { 
+    agents, 
+    isLoading, 
+    error, 
+    refresh, 
+    create, 
+    update, 
+    remove, 
+    toggleModality, 
+    toggleChannel,
+    linkKnowledge,
+    unlinkKnowledge
+  };
+}
+
+export function useKnowledgeSources() {
+  const { currentWorkspace, isAuthenticated } = useAuth();
+  const [sources, setSources] = useState<KnowledgeSource[]>([]);
+  const [globalSources, setGlobalSources] = useState<GlobalKnowledgeSource[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!currentWorkspace || !isAuthenticated) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [sourcesData, globalData] = await Promise.all([
+        api.getKnowledgeSources(currentWorkspace.id),
+        api.getGlobalKnowledge(currentWorkspace.id)
+      ]);
+      setSources(sourcesData);
+      setGlobalSources(globalData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load knowledge sources');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentWorkspace, isAuthenticated]);
+
+  useEffect(() => {
+    if (currentWorkspace && isAuthenticated) {
+      refresh();
+    }
+  }, [refresh, currentWorkspace, isAuthenticated]);
+
+  const setGlobal = async (knowledgeSourceId: string): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.setGlobalKnowledge(currentWorkspace.id, knowledgeSourceId);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to set global knowledge';
+      return { error: errorMsg };
+    }
+  };
+
+  const removeGlobal = async (knowledgeSourceId: string): Promise<{ success?: boolean; error?: string }> => {
+    if (!currentWorkspace) return { error: 'No workspace selected' };
+    try {
+      await api.removeGlobalKnowledge(currentWorkspace.id, knowledgeSourceId);
+      await refresh();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to remove global knowledge';
+      return { error: errorMsg };
+    }
+  };
+
+  return { sources, globalSources, isLoading, error, refresh, setGlobal, removeGlobal };
 }

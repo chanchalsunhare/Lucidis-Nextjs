@@ -320,6 +320,124 @@ class ApiClient {
       method: 'POST',
     });
   }
+
+  async getAgents(workspaceId: string) {
+    return this.request<Agent[]>(`/workspaces/${workspaceId}/agents`);
+  }
+
+  async getAgent(workspaceId: string, agentId: string) {
+    return this.request<Agent>(`/workspaces/${workspaceId}/agents/${agentId}`);
+  }
+
+  async createAgent(workspaceId: string, data: {
+    name: string;
+    description?: string;
+    persona?: string;
+    instructions?: string;
+    departmentId?: string;
+    teamId?: string;
+    voiceConfig?: Record<string, unknown>;
+    avatarConfig?: Record<string, unknown>;
+    capabilities?: Record<string, unknown>;
+  }) {
+    return this.request<Agent>(`/workspaces/${workspaceId}/agents`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateAgent(workspaceId: string, agentId: string, data: Partial<{
+    name: string;
+    description: string;
+    persona: string;
+    instructions: string;
+    status: string;
+    voiceConfig: Record<string, unknown>;
+    avatarConfig: Record<string, unknown>;
+    capabilities: Record<string, unknown>;
+  }>) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async deleteAgent(workspaceId: string, agentId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async toggleAgentModality(workspaceId: string, agentId: string, modality: string, enabled: boolean) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/modalities/${modality}/toggle`, {
+      method: 'POST',
+      body: { enabled },
+    });
+  }
+
+  async toggleAgentChannel(workspaceId: string, agentId: string, channel: string, enabled: boolean) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/channels/${channel}/toggle`, {
+      method: 'POST',
+      body: { enabled },
+    });
+  }
+
+  async linkAgentKnowledge(workspaceId: string, agentId: string, knowledgeSourceId: string, scope: string = 'agent') {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/knowledge`, {
+      method: 'POST',
+      body: { knowledgeSourceId, scope },
+    });
+  }
+
+  async unlinkAgentKnowledge(workspaceId: string, agentId: string, knowledgeSourceId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/knowledge/${knowledgeSourceId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async linkAgentWorkflow(workspaceId: string, agentId: string, workflowId: string, triggerType: string, condition?: Record<string, unknown>) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/workflows`, {
+      method: 'POST',
+      body: { workflowId, triggerType, condition },
+    });
+  }
+
+  async unlinkAgentWorkflow(workspaceId: string, agentId: string, workflowId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/agents/${agentId}/workflows/${workflowId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getGlobalKnowledge(workspaceId: string) {
+    return this.request<GlobalKnowledgeSource[]>(`/workspaces/${workspaceId}/knowledge/global`);
+  }
+
+  async setGlobalKnowledge(workspaceId: string, knowledgeSourceId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/knowledge/global`, {
+      method: 'POST',
+      body: { knowledgeSourceId },
+    });
+  }
+
+  async removeGlobalKnowledge(workspaceId: string, knowledgeSourceId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/knowledge/global/${knowledgeSourceId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async assignAgentToConversation(workspaceId: string, conversationId: string, agentId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/conversations/${conversationId}/assign-agent`, {
+      method: 'POST',
+      body: { agentId },
+    });
+  }
+
+  async handoffConversation(workspaceId: string, conversationId: string, fromAgentId: string, toAgentId: string, reason?: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/conversations/${conversationId}/handoff`, {
+      method: 'POST',
+      body: { fromAgentId, toAgentId, reason, triggeredBy: 'manual' },
+    });
+  }
 }
 
 export interface SearchResult {
@@ -472,6 +590,65 @@ export interface Voice {
   description?: string;
   preview_url?: string;
   labels?: Record<string, string>;
+}
+
+export interface Agent {
+  id: string;
+  workspaceId: string;
+  name: string;
+  description: string | null;
+  persona: string | null;
+  instructions: string | null;
+  departmentId: string | null;
+  teamId: string | null;
+  voiceConfig: Record<string, unknown> | null;
+  avatarConfig: Record<string, unknown> | null;
+  capabilities: Record<string, unknown> | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  modalities?: AgentModality[];
+  channels?: AgentChannel[];
+  knowledgeLinks?: AgentKnowledgeLink[];
+  workflowTriggers?: AgentWorkflowTrigger[];
+}
+
+export interface AgentModality {
+  id: string;
+  agentId: string;
+  modality: string;
+  enabled: boolean;
+  config: Record<string, unknown> | null;
+}
+
+export interface AgentChannel {
+  id: string;
+  agentId: string;
+  channel: string;
+  enabled: boolean;
+  config: Record<string, unknown> | null;
+}
+
+export interface AgentKnowledgeLink {
+  id: string;
+  agentId: string;
+  knowledgeSourceId: string;
+  scope: string;
+}
+
+export interface AgentWorkflowTrigger {
+  id: string;
+  agentId: string;
+  workflowId: string;
+  triggerType: string;
+  condition: Record<string, unknown> | null;
+}
+
+export interface GlobalKnowledgeSource {
+  id: string;
+  workspaceId: string;
+  knowledgeSourceId: string;
+  createdAt: string;
 }
 
 export const api = new ApiClient();
