@@ -77,7 +77,10 @@ import {
   VolumeX,
   Radio,
   Video,
-  BookOpen
+  BookOpen,
+  Shield,
+  Lock,
+  Key
 } from "lucide-react";
 import { AuthProvider, useAuth } from './client/src/context/AuthContext';
 import { useContacts, useConversations, useTasks, useForms, useWorkflows, useMessages } from './client/src/hooks/useWorkspaceData';
@@ -159,6 +162,58 @@ const SidebarDropdown = ({ label, items, activeId, onSelect, onAdd, addLabel }: 
             <button key={i.id} onClick={() => {onSelect(i); setIsOpen(false);}} className="block w-full text-left px-3 py-2 text-sm hover:bg-gray-700 text-gray-200 transition-colors border-l-2 border-transparent hover:border-blue-500">{i.name}</button>
           ))}
           {onAdd && <button onClick={() => {onAdd(); setIsOpen(false);}} className="block w-full text-left px-3 py-2 text-xs text-blue-400 hover:bg-gray-700 border-t border-gray-700 font-medium flex items-center gap-2"><Plus className="w-3 h-3" /> {addLabel}</button>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const SidebarNavGroup = ({ 
+  label, 
+  icon: Icon, 
+  items, 
+  currentView, 
+  onSelect,
+  defaultOpen = false
+}: { 
+  label: string; 
+  icon: any; 
+  items: Array<{ id: string; label: string; icon: any }>; 
+  currentView: string;
+  onSelect: (id: string) => void;
+  defaultOpen?: boolean;
+}) => {
+  const isActive = items.some(item => item.id === currentView);
+  const [isOpen, setIsOpen] = useState(defaultOpen || isActive);
+
+  return (
+    <div className="mb-1">
+      <button 
+        onClick={() => setIsOpen(!isOpen)} 
+        className={`w-full flex items-center justify-between px-4 py-2.5 text-sm rounded-lg transition-colors ${
+          isActive ? 'bg-white/10 text-white font-medium' : 'text-gray-400 hover:text-white hover:bg-white/5'
+        }`}
+      >
+        <div className="flex items-center gap-3">
+          <Icon className="w-5 h-5" />
+          {label}
+        </div>
+        <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+      </button>
+      {isOpen && (
+        <div className="ml-4 mt-1 space-y-0.5 border-l border-white/10 pl-3">
+          {items.map(item => (
+            <button 
+              key={item.id} 
+              onClick={() => onSelect(item.id)} 
+              className={`w-full flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-colors ${
+                currentView === item.id ? 'bg-white/10 text-white font-medium' : 'text-gray-400 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <item.icon className="w-4 h-4" />
+              {item.label}
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -672,13 +727,170 @@ const WorkflowsView = () => {
 
 const ListsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Lists</h2><EmptyState icon={ListIcon} title="No lists yet" description="Create lists to segment your contacts" /></div>;
 const CampaignsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Campaigns</h2><EmptyState icon={Megaphone} title="No campaigns yet" description="Create campaigns to engage with citizens" /></div>;
-const SettingsView = () => (
+
+const SettingsGeneralView = () => (
   <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
     <div className="max-w-4xl mx-auto">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">Settings</h2>
-      <div className="bg-white rounded-xl border shadow-sm p-6">
-        <h3 className="font-bold mb-4">General Settings</h3>
-        <p className="text-gray-500">Configure your workspace settings here.</p>
+      <h2 className="text-2xl font-bold text-gray-900 mb-6">General Settings</h2>
+      <div className="space-y-6">
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <h3 className="font-bold mb-4">Workspace Preferences</h3>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Timezone</label>
+              <select className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                <option>America/New_York (EST)</option>
+                <option>America/Chicago (CST)</option>
+                <option>America/Denver (MST)</option>
+                <option>America/Los_Angeles (PST)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Date Format</label>
+              <select className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                <option>MM/DD/YYYY</option>
+                <option>DD/MM/YYYY</option>
+                <option>YYYY-MM-DD</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <h3 className="font-bold mb-4">Notifications</h3>
+          <div className="space-y-3">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" defaultChecked className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
+              <span className="text-gray-700">Email notifications for new messages</span>
+            </label>
+            <label className="flex items-center gap-3">
+              <input type="checkbox" defaultChecked className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
+              <span className="text-gray-700">Daily digest summary</span>
+            </label>
+            <label className="flex items-center gap-3">
+              <input type="checkbox" className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
+              <span className="text-gray-700">SMS notifications for urgent matters</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+const SettingsBillingView = () => (
+  <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
+    <div className="max-w-4xl mx-auto">
+      <h2 className="text-2xl font-bold text-gray-900 mb-6">Billing & Subscription</h2>
+      <div className="space-y-6">
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <div className="flex justify-between items-start mb-4">
+            <div>
+              <h3 className="font-bold text-lg">Current Plan</h3>
+              <p className="text-gray-500 text-sm">Your subscription details</p>
+            </div>
+            <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">Pro Plan</span>
+          </div>
+          <div className="grid grid-cols-2 gap-4 mb-4">
+            <div>
+              <div className="text-sm text-gray-500">Monthly Price</div>
+              <div className="text-2xl font-bold">$99</div>
+            </div>
+            <div>
+              <div className="text-sm text-gray-500">Next Billing Date</div>
+              <div className="text-lg font-medium">Jan 15, 2025</div>
+            </div>
+          </div>
+          <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">Upgrade Plan</button>
+        </div>
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <h3 className="font-bold mb-4">Payment Method</h3>
+          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+            <CreditCard className="w-8 h-8 text-gray-400" />
+            <div>
+              <div className="font-medium">•••• •••• •••• 4242</div>
+              <div className="text-sm text-gray-500">Expires 12/25</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+const SettingsIntegrationsView = () => (
+  <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
+    <div className="max-w-4xl mx-auto">
+      <h2 className="text-2xl font-bold text-gray-900 mb-6">Integrations</h2>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {[
+          { name: 'Twilio', desc: 'SMS & WhatsApp messaging', connected: true, icon: Phone },
+          { name: 'SendGrid', desc: 'Email delivery', connected: true, icon: Mail },
+          { name: 'ElevenLabs', desc: 'Voice AI', connected: true, icon: Mic },
+          { name: 'OpenAI', desc: 'AI & embeddings', connected: false, icon: Sparkles },
+          { name: 'Stripe', desc: 'Payment processing', connected: false, icon: CreditCard },
+          { name: 'Slack', desc: 'Team notifications', connected: false, icon: MessageSquare },
+        ].map(integration => (
+          <div key={integration.name} className="bg-white rounded-xl border shadow-sm p-4">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${integration.connected ? 'bg-green-50' : 'bg-gray-100'}`}>
+                  <integration.icon className={`w-5 h-5 ${integration.connected ? 'text-green-600' : 'text-gray-400'}`} />
+                </div>
+                <div>
+                  <div className="font-medium">{integration.name}</div>
+                  <div className="text-sm text-gray-500">{integration.desc}</div>
+                </div>
+              </div>
+              <button className={`px-3 py-1 rounded text-sm font-medium ${
+                integration.connected 
+                  ? 'bg-green-100 text-green-700' 
+                  : 'bg-blue-600 text-white hover:bg-blue-700'
+              }`}>
+                {integration.connected ? 'Connected' : 'Connect'}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+);
+
+const SettingsSecurityView = () => (
+  <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
+    <div className="max-w-4xl mx-auto">
+      <h2 className="text-2xl font-bold text-gray-900 mb-6">Security</h2>
+      <div className="space-y-6">
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <h3 className="font-bold mb-4 flex items-center gap-2"><Lock className="w-5 h-5" /> Password</h3>
+          <p className="text-gray-500 mb-4">Update your password to keep your account secure.</p>
+          <button className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">Change Password</button>
+        </div>
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <h3 className="font-bold mb-4 flex items-center gap-2"><Shield className="w-5 h-5" /> Two-Factor Authentication</h3>
+          <p className="text-gray-500 mb-4">Add an extra layer of security to your account.</p>
+          <div className="flex items-center gap-3">
+            <span className="px-2 py-1 bg-yellow-100 text-yellow-800 rounded text-sm">Not Enabled</span>
+            <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">Enable 2FA</button>
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <h3 className="font-bold mb-4 flex items-center gap-2"><Key className="w-5 h-5" /> API Keys</h3>
+          <p className="text-gray-500 mb-4">Manage API keys for programmatic access.</p>
+          <button className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">Manage API Keys</button>
+        </div>
+        <div className="bg-white rounded-xl border shadow-sm p-6">
+          <h3 className="font-bold mb-4">Active Sessions</h3>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+              <div>
+                <div className="font-medium">Current Session</div>
+                <div className="text-sm text-gray-500">Chrome on macOS • Active now</div>
+              </div>
+              <span className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs">Current</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -688,19 +900,26 @@ const MainApp = () => {
   const { user, account, workspaces, currentWorkspace, logout, setCurrentWorkspace } = useAuth();
   const [currentView, setCurrentView] = useState("dashboard");
 
-  const NAV_ITEMS = [
-    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-    { id: 'inbox', label: 'Inbox', icon: MessageSquare },
-    { id: 'agents', label: 'AI Agents', icon: Bot },
-    { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+  const CRM_ITEMS = [
     { id: 'contacts', label: 'Contacts', icon: Users },
     { id: 'lists', label: 'Lists', icon: ListIcon },
-    { id: 'forms', label: 'Forms', icon: ClipboardList }, 
-    { id: 'workflows', label: 'Workflows', icon: WorkflowIcon }, 
-    { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
     { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
+    { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+    { id: 'forms', label: 'Forms', icon: ClipboardList },
+  ];
+
+  const AI_TEAM_ITEMS = [
+    { id: 'agents', label: 'AI Agents', icon: Bot },
+    { id: 'workflows', label: 'Workflows', icon: WorkflowIcon },
+    { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
+  ];
+
+  const SETTINGS_ITEMS = [
+    { id: 'settings-general', label: 'General', icon: Settings },
     { id: 'organization', label: 'Organization', icon: Building },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'settings-billing', label: 'Billing', icon: CreditCard },
+    { id: 'settings-integrations', label: 'Integrations', icon: Webhook },
+    { id: 'settings-security', label: 'Security', icon: Shield },
   ];
 
   return (
@@ -710,11 +929,43 @@ const MainApp = () => {
         <SidebarDropdown label="ACCOUNT" items={account ? [account] : []} activeId={account?.id} onSelect={() => {}} />
         <SidebarDropdown label="WORKSPACE" items={workspaces} activeId={currentWorkspace?.id} onSelect={(ws: any) => setCurrentWorkspace(ws)} />
         <nav className="flex-1 px-2 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map(item => (
-            <button key={item.id} onClick={() => setCurrentView(item.id)} className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm rounded-lg transition-colors ${currentView === item.id ? 'bg-white/10 text-white font-medium' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}>
-              <item.icon className="w-5 h-5" /> {item.label}
-            </button>
-          ))}
+          <button 
+            onClick={() => setCurrentView('dashboard')} 
+            className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm rounded-lg transition-colors ${
+              currentView === 'dashboard' ? 'bg-white/10 text-white font-medium' : 'text-gray-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <LayoutDashboard className="w-5 h-5" /> Overview
+          </button>
+          <button 
+            onClick={() => setCurrentView('inbox')} 
+            className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm rounded-lg transition-colors ${
+              currentView === 'inbox' ? 'bg-white/10 text-white font-medium' : 'text-gray-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <MessageSquare className="w-5 h-5" /> Inbox
+          </button>
+          <SidebarNavGroup 
+            label="CRM" 
+            icon={Briefcase} 
+            items={CRM_ITEMS} 
+            currentView={currentView} 
+            onSelect={setCurrentView} 
+          />
+          <SidebarNavGroup 
+            label="AI Team" 
+            icon={Sparkles} 
+            items={AI_TEAM_ITEMS} 
+            currentView={currentView} 
+            onSelect={setCurrentView} 
+          />
+          <SidebarNavGroup 
+            label="Settings" 
+            icon={Settings} 
+            items={SETTINGS_ITEMS} 
+            currentView={currentView} 
+            onSelect={setCurrentView} 
+          />
         </nav>
         <div className="p-4 border-t border-white/10">
           <div className="flex items-center justify-between">
@@ -743,7 +994,10 @@ const MainApp = () => {
         {currentView === 'knowledge' && <KnowledgeView workspaceId={currentWorkspace?.id || null} />}
         {currentView === 'campaigns' && <CampaignsView />}
         {currentView === 'organization' && currentWorkspace && <OrganizationView workspaceId={currentWorkspace.id} />}
-        {currentView === 'settings' && <SettingsView />}
+        {currentView === 'settings-general' && <SettingsGeneralView />}
+        {currentView === 'settings-billing' && <SettingsBillingView />}
+        {currentView === 'settings-integrations' && <SettingsIntegrationsView />}
+        {currentView === 'settings-security' && <SettingsSecurityView />}
       </div>
     </div>
   );
