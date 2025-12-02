@@ -90,6 +90,58 @@ class ApiClient {
     this.setToken(null);
   }
 
+  async changePassword(currentPassword: string, newPassword: string) {
+    return this.request<{ message: string }>('/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    });
+  }
+
+  async forgotPassword(email: string) {
+    return this.request<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: { email },
+    });
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    return this.request<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: { token, newPassword },
+    });
+  }
+
+  async verifyResetToken(token: string) {
+    return this.request<{ valid: boolean }>(`/auth/verify-reset-token/${token}`);
+  }
+
+  async getUserSettings() {
+    return this.request<{
+      timezone?: string;
+      dateFormat?: string;
+      notifications?: {
+        emailNewMessages?: boolean;
+        dailyDigest?: boolean;
+        smsUrgent?: boolean;
+      };
+    }>('/user/settings');
+  }
+
+  async updateUserSettings(settings: {
+    timezone?: string;
+    dateFormat?: string;
+    notifications?: {
+      emailNewMessages?: boolean;
+      dailyDigest?: boolean;
+      smsUrgent?: boolean;
+    };
+  }) {
+    return this.request<{ message: string; settings: unknown }>('/user/settings', {
+      method: 'PATCH',
+      body: settings,
+    });
+  }
+
   async getContacts(workspaceId: string) {
     return this.request<Contact[]>(`/workspaces/${workspaceId}/contacts`);
   }

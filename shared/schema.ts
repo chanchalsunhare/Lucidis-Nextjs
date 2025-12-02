@@ -103,11 +103,32 @@ export const users = pgTable("users", {
   accountRole: varchar("account_role", { length: 50 }).default("member"),
   teamId: uuid("team_id").references(() => teams.id),
   teamRole: varchar("team_role", { length: 50 }).default("member"),
+  settings: jsonb("settings").$type<{
+    timezone?: string;
+    dateFormat?: string;
+    notifications?: {
+      emailNewMessages?: boolean;
+      dailyDigest?: boolean;
+      smsUrgent?: boolean;
+    };
+  }>(),
   isActive: boolean("is_active").default(true),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  token: varchar("token", { length: 255 }).unique().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("password_reset_tokens_token_idx").on(table.token),
+  index("password_reset_tokens_user_idx").on(table.userId),
+]);
 
 export const userWorkspaces = pgTable("user_workspaces", {
   userId: uuid("user_id").references(() => users.id).notNull(),

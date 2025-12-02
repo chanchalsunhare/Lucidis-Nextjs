@@ -728,54 +728,165 @@ const WorkflowsView = () => {
 const ListsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Lists</h2><EmptyState icon={ListIcon} title="No lists yet" description="Create lists to segment your contacts" /></div>;
 const CampaignsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Campaigns</h2><EmptyState icon={Megaphone} title="No campaigns yet" description="Create campaigns to engage with citizens" /></div>;
 
-const SettingsGeneralView = () => (
-  <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
-    <div className="max-w-4xl mx-auto">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">General Settings</h2>
-      <div className="space-y-6">
-        <div className="bg-white rounded-xl border shadow-sm p-6">
-          <h3 className="font-bold mb-4">Workspace Preferences</h3>
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Timezone</label>
-              <select className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                <option>America/New_York (EST)</option>
-                <option>America/Chicago (CST)</option>
-                <option>America/Denver (MST)</option>
-                <option>America/Los_Angeles (PST)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Date Format</label>
-              <select className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                <option>MM/DD/YYYY</option>
-                <option>DD/MM/YYYY</option>
-                <option>YYYY-MM-DD</option>
-              </select>
-            </div>
+const SettingsGeneralView = () => {
+  const [settings, setSettings] = useState({
+    timezone: 'America/New_York',
+    dateFormat: 'MM/DD/YYYY',
+    notifications: {
+      emailNewMessages: true,
+      dailyDigest: true,
+      smsUrgent: false
+    }
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const { api } = await import('./client/src/lib/api');
+        const data = await api.getUserSettings();
+        setSettings({
+          timezone: data.timezone || 'America/New_York',
+          dateFormat: data.dateFormat || 'MM/DD/YYYY',
+          notifications: {
+            emailNewMessages: data.notifications?.emailNewMessages ?? true,
+            dailyDigest: data.notifications?.dailyDigest ?? true,
+            smsUrgent: data.notifications?.smsUrgent ?? false
+          }
+        });
+      } catch (error) {
+        console.error('Failed to load settings:', error);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    loadSettings();
+  }, []);
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    setSaveMessage('');
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.updateUserSettings(settings);
+      setSaveMessage('Settings saved successfully!');
+      setTimeout(() => setSaveMessage(''), 3000);
+    } catch (error) {
+      setSaveMessage('Failed to save settings');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
+      <div className="max-w-4xl mx-auto">
+        <div className="flex justify-between items-center mb-6">
+          <h2 className="text-2xl font-bold text-gray-900">General Settings</h2>
+          <div className="flex items-center gap-3">
+            {saveMessage && (
+              <span className={`text-sm ${saveMessage.includes('success') ? 'text-green-600' : 'text-red-600'}`}>
+                {saveMessage}
+              </span>
+            )}
+            <button
+              onClick={handleSave}
+              disabled={isSaving}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+            >
+              {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Save Changes
+            </button>
           </div>
         </div>
-        <div className="bg-white rounded-xl border shadow-sm p-6">
-          <h3 className="font-bold mb-4">Notifications</h3>
-          <div className="space-y-3">
-            <label className="flex items-center gap-3">
-              <input type="checkbox" defaultChecked className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
-              <span className="text-gray-700">Email notifications for new messages</span>
-            </label>
-            <label className="flex items-center gap-3">
-              <input type="checkbox" defaultChecked className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
-              <span className="text-gray-700">Daily digest summary</span>
-            </label>
-            <label className="flex items-center gap-3">
-              <input type="checkbox" className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
-              <span className="text-gray-700">SMS notifications for urgent matters</span>
-            </label>
+        <div className="space-y-6">
+          <div className="bg-white rounded-xl border shadow-sm p-6">
+            <h3 className="font-bold mb-4">Workspace Preferences</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Timezone</label>
+                <select 
+                  value={settings.timezone}
+                  onChange={(e) => setSettings({...settings, timezone: e.target.value})}
+                  className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                >
+                  <option value="America/New_York">America/New_York (EST)</option>
+                  <option value="America/Chicago">America/Chicago (CST)</option>
+                  <option value="America/Denver">America/Denver (MST)</option>
+                  <option value="America/Los_Angeles">America/Los_Angeles (PST)</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date Format</label>
+                <select 
+                  value={settings.dateFormat}
+                  onChange={(e) => setSettings({...settings, dateFormat: e.target.value})}
+                  className="w-full max-w-xs px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                >
+                  <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+                  <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                  <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div className="bg-white rounded-xl border shadow-sm p-6">
+            <h3 className="font-bold mb-4">Notifications</h3>
+            <div className="space-y-3">
+              <label className="flex items-center gap-3">
+                <input 
+                  type="checkbox" 
+                  checked={settings.notifications.emailNewMessages}
+                  onChange={(e) => setSettings({
+                    ...settings, 
+                    notifications: {...settings.notifications, emailNewMessages: e.target.checked}
+                  })}
+                  className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" 
+                />
+                <span className="text-gray-700">Email notifications for new messages</span>
+              </label>
+              <label className="flex items-center gap-3">
+                <input 
+                  type="checkbox" 
+                  checked={settings.notifications.dailyDigest}
+                  onChange={(e) => setSettings({
+                    ...settings, 
+                    notifications: {...settings.notifications, dailyDigest: e.target.checked}
+                  })}
+                  className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" 
+                />
+                <span className="text-gray-700">Daily digest summary</span>
+              </label>
+              <label className="flex items-center gap-3">
+                <input 
+                  type="checkbox" 
+                  checked={settings.notifications.smsUrgent}
+                  onChange={(e) => setSettings({
+                    ...settings, 
+                    notifications: {...settings.notifications, smsUrgent: e.target.checked}
+                  })}
+                  className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" 
+                />
+                <span className="text-gray-700">SMS notifications for urgent matters</span>
+              </label>
+            </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const SettingsBillingView = () => (
   <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
@@ -856,45 +967,172 @@ const SettingsIntegrationsView = () => (
   </div>
 );
 
-const SettingsSecurityView = () => (
-  <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
-    <div className="max-w-4xl mx-auto">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6">Security</h2>
-      <div className="space-y-6">
-        <div className="bg-white rounded-xl border shadow-sm p-6">
-          <h3 className="font-bold mb-4 flex items-center gap-2"><Lock className="w-5 h-5" /> Password</h3>
-          <p className="text-gray-500 mb-4">Update your password to keep your account secure.</p>
-          <button className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">Change Password</button>
-        </div>
-        <div className="bg-white rounded-xl border shadow-sm p-6">
-          <h3 className="font-bold mb-4 flex items-center gap-2"><Shield className="w-5 h-5" /> Two-Factor Authentication</h3>
-          <p className="text-gray-500 mb-4">Add an extra layer of security to your account.</p>
-          <div className="flex items-center gap-3">
-            <span className="px-2 py-1 bg-yellow-100 text-yellow-800 rounded text-sm">Not Enabled</span>
-            <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">Enable 2FA</button>
+const SettingsSecurityView = () => {
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match');
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.changePassword(currentPassword, newPassword);
+      setSuccess('Password changed successfully!');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTimeout(() => {
+        setShowChangePassword(false);
+        setSuccess('');
+      }, 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to change password');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
+      <div className="max-w-4xl mx-auto">
+        <h2 className="text-2xl font-bold text-gray-900 mb-6">Security</h2>
+        <div className="space-y-6">
+          <div className="bg-white rounded-xl border shadow-sm p-6">
+            <h3 className="font-bold mb-4 flex items-center gap-2"><Lock className="w-5 h-5" /> Password</h3>
+            <p className="text-gray-500 mb-4">Update your password to keep your account secure.</p>
+            <button 
+              onClick={() => setShowChangePassword(true)}
+              className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
+            >
+              Change Password
+            </button>
           </div>
-        </div>
-        <div className="bg-white rounded-xl border shadow-sm p-6">
-          <h3 className="font-bold mb-4 flex items-center gap-2"><Key className="w-5 h-5" /> API Keys</h3>
-          <p className="text-gray-500 mb-4">Manage API keys for programmatic access.</p>
-          <button className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">Manage API Keys</button>
-        </div>
-        <div className="bg-white rounded-xl border shadow-sm p-6">
-          <h3 className="font-bold mb-4">Active Sessions</h3>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-              <div>
-                <div className="font-medium">Current Session</div>
-                <div className="text-sm text-gray-500">Chrome on macOS • Active now</div>
+          <div className="bg-white rounded-xl border shadow-sm p-6">
+            <h3 className="font-bold mb-4 flex items-center gap-2"><Shield className="w-5 h-5" /> Two-Factor Authentication</h3>
+            <p className="text-gray-500 mb-4">Add an extra layer of security to your account.</p>
+            <div className="flex items-center gap-3">
+              <span className="px-2 py-1 bg-yellow-100 text-yellow-800 rounded text-sm">Coming Soon</span>
+            </div>
+          </div>
+          <div className="bg-white rounded-xl border shadow-sm p-6">
+            <h3 className="font-bold mb-4 flex items-center gap-2"><Key className="w-5 h-5" /> API Keys</h3>
+            <p className="text-gray-500 mb-4">Manage API keys for programmatic access.</p>
+            <span className="px-2 py-1 bg-yellow-100 text-yellow-800 rounded text-sm">Coming Soon</span>
+          </div>
+          <div className="bg-white rounded-xl border shadow-sm p-6">
+            <h3 className="font-bold mb-4">Active Sessions</h3>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                <div>
+                  <div className="font-medium">Current Session</div>
+                  <div className="text-sm text-gray-500">Browser • Active now</div>
+                </div>
+                <span className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs">Current</span>
               </div>
-              <span className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs">Current</span>
             </div>
           </div>
         </div>
       </div>
+
+      {showChangePassword && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowChangePassword(false)}>
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full mx-4 p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-xl font-bold">Change Password</h3>
+              <button onClick={() => setShowChangePassword(false)} className="text-gray-400 hover:text-gray-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {error && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700 text-sm">
+                <AlertCircle className="w-4 h-4" />
+                {error}
+              </div>
+            )}
+
+            {success && (
+              <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg flex items-center gap-2 text-green-700 text-sm">
+                <Check className="w-4 h-4" />
+                {success}
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Current Password</label>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={e => setCurrentPassword(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">New Password</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  required
+                  minLength={8}
+                />
+                <p className="text-xs text-gray-500 mt-1">Must be at least 8 characters</p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Confirm New Password</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  required
+                />
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowChangePassword(false)}
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  {isLoading ? 'Changing...' : 'Change Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
-  </div>
-);
+  );
+};
 
 const MainApp = () => {
   const { user, account, workspaces, currentWorkspace, logout, setCurrentWorkspace } = useAuth();
@@ -925,7 +1163,9 @@ const MainApp = () => {
   return (
     <div className="flex h-full w-full">
       <div className="w-64 bg-slate-900 text-white flex flex-col flex-shrink-0">
-        <div className="p-6 flex items-center gap-3 font-bold text-xl tracking-tight"><Zap className="text-blue-500" /> Lucidis</div>
+        <div className="p-6 flex items-center justify-center">
+          <img src="/attached_assets/lucidis-logo-white.png" alt="Lucidis" className="h-8" />
+        </div>
         <SidebarDropdown label="ACCOUNT" items={account ? [account] : []} activeId={account?.id} onSelect={() => {}} />
         <SidebarDropdown label="WORKSPACE" items={workspaces} activeId={currentWorkspace?.id} onSelect={(ws: any) => setCurrentWorkspace(ws)} />
         <nav className="flex-1 px-2 space-y-1 overflow-y-auto">

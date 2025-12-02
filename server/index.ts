@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { 
   accounts, workspaces, users, userWorkspaces, contacts, conversations, messages, tasks, forms, workflows, knowledgeSources, campaigns, contactLists,
-  departments, teams, userDepartments, userTeams, invitations, activityLog,
+  departments, teams, userDepartments, userTeams, invitations, activityLog, passwordResetTokens,
 } from "../shared/schema";
 import crypto from "crypto";
 import { eq, desc, and, inArray } from "drizzle-orm";
@@ -236,6 +236,213 @@ app.get("/api/auth/me", authenticateToken, async (req: AuthRequest, res: Respons
   } catch (error) {
     console.error("Auth check error:", error);
     res.status(500).json({ error: "Auth check failed" });
+  }
+});
+
+app.post("/api/auth/change-password", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: "Current password and new password are required" });
+    }
+    
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: "New password must be at least 8 characters" });
+    }
+    
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.passwordHash) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    const validPassword = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!validPassword) {
+      return res.status(401).json({ error: "Current password is incorrect" });
+    }
+    
+    const newPasswordHash = await bcrypt.hash(newPassword, 12);
+    
+    await db.update(users)
+      .set({ passwordHash: newPasswordHash })
+      .where(eq(users.id, req.user!.id));
+    
+    res.json({ message: "Password changed successfully" });
+  } catch (error) {
+    console.error("Change password error:", error);
+    res.status(500).json({ error: "Failed to change password" });
+  }
+});
+
+app.post("/api/auth/forgot-password", async (req: Request, res: Response) => {
+  try {
+    const { email } = req.body;
+    
+    if (!email) {
+      return res.status(400).json({ error: "Email is required" });
+    }
+    
+    const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    
+    res.json({ message: "If an account with that email exists, we have sent a password reset link." });
+    
+    if (!user) {
+      return;
+    }
+    
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    
+    await db.insert(passwordResetTokens).values({
+      userId: user.id,
+      token,
+      expiresAt,
+    });
+    
+    console.log(`Password reset requested for ${email}. Token: ${token} (In production, this would be sent via email)`);
+    
+  } catch (error) {
+    console.error("Forgot password error:", error);
+    res.status(500).json({ error: "Failed to process request" });
+  }
+});
+
+app.post("/api/auth/reset-password", async (req: Request, res: Response) => {
+  try {
+    const { token, newPassword } = req.body;
+    
+    if (!token || !newPassword) {
+      return res.status(400).json({ error: "Token and new password are required" });
+    }
+    
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters" });
+    }
+    
+    const [resetToken] = await db.select()
+      .from(passwordResetTokens)
+      .where(eq(passwordResetTokens.token, token))
+      .limit(1);
+    
+    if (!resetToken) {
+      return res.status(400).json({ error: "Invalid or expired reset token" });
+    }
+    
+    if (resetToken.usedAt) {
+      return res.status(400).json({ error: "This reset link has already been used" });
+    }
+    
+    if (new Date() > resetToken.expiresAt) {
+      return res.status(400).json({ error: "This reset link has expired" });
+    }
+    
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    
+    await db.update(users)
+      .set({ passwordHash })
+      .where(eq(users.id, resetToken.userId));
+    
+    await db.update(passwordResetTokens)
+      .set({ usedAt: new Date() })
+      .where(eq(passwordResetTokens.userId, resetToken.userId));
+    
+    res.json({ message: "Password has been reset successfully. You can now log in with your new password." });
+  } catch (error) {
+    console.error("Reset password error:", error);
+    res.status(500).json({ error: "Failed to reset password" });
+  }
+});
+
+app.get("/api/auth/verify-reset-token/:token", async (req: Request, res: Response) => {
+  try {
+    const { token } = req.params;
+    
+    const [resetToken] = await db.select()
+      .from(passwordResetTokens)
+      .where(eq(passwordResetTokens.token, token))
+      .limit(1);
+    
+    if (!resetToken || resetToken.usedAt || new Date() > resetToken.expiresAt) {
+      return res.status(400).json({ valid: false, error: "Invalid or expired reset token" });
+    }
+    
+    res.json({ valid: true });
+  } catch (error) {
+    console.error("Verify reset token error:", error);
+    res.status(500).json({ valid: false, error: "Failed to verify token" });
+  }
+});
+
+app.get("/api/user/settings", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select({ settings: users.settings })
+      .from(users)
+      .where(eq(users.id, req.user!.id))
+      .limit(1);
+    
+    res.json(user?.settings || {
+      timezone: 'America/New_York',
+      dateFormat: 'MM/DD/YYYY',
+      notifications: {
+        emailNewMessages: true,
+        dailyDigest: true,
+        smsUrgent: false
+      }
+    });
+  } catch (error) {
+    console.error("Get user settings error:", error);
+    res.status(500).json({ error: "Failed to fetch settings" });
+  }
+});
+
+app.patch("/api/user/settings", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { timezone, dateFormat, notifications } = req.body;
+    
+    const allowedTimezones = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'UTC'];
+    const allowedDateFormats = ['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'];
+    
+    if (timezone !== undefined && !allowedTimezones.includes(timezone)) {
+      return res.status(400).json({ error: "Invalid timezone" });
+    }
+    
+    if (dateFormat !== undefined && !allowedDateFormats.includes(dateFormat)) {
+      return res.status(400).json({ error: "Invalid date format" });
+    }
+    
+    if (notifications !== undefined) {
+      if (typeof notifications !== 'object' || notifications === null) {
+        return res.status(400).json({ error: "Invalid notifications format" });
+      }
+      const allowedNotificationKeys = ['emailNewMessages', 'dailyDigest', 'smsUrgent'];
+      for (const key of Object.keys(notifications)) {
+        if (!allowedNotificationKeys.includes(key) || typeof notifications[key] !== 'boolean') {
+          return res.status(400).json({ error: "Invalid notification setting" });
+        }
+      }
+    }
+    
+    const [user] = await db.select({ settings: users.settings })
+      .from(users)
+      .where(eq(users.id, req.user!.id))
+      .limit(1);
+    
+    const currentSettings = (user?.settings as Record<string, unknown>) || {};
+    const updatedSettings = {
+      ...currentSettings,
+      ...(timezone !== undefined && { timezone }),
+      ...(dateFormat !== undefined && { dateFormat }),
+      ...(notifications !== undefined && { notifications: { ...(currentSettings.notifications as Record<string, boolean> || {}), ...notifications } }),
+    };
+    
+    await db.update(users)
+      .set({ settings: updatedSettings })
+      .where(eq(users.id, req.user!.id));
+    
+    res.json({ message: "Settings updated successfully", settings: updatedSettings });
+  } catch (error) {
+    console.error("Update user settings error:", error);
+    res.status(500).json({ error: "Failed to update settings" });
   }
 });
 
