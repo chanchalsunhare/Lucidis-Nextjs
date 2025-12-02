@@ -4,7 +4,7 @@
 Lucidis is an AI-powered citizen relationship management platform built for government and education. It provides unified inbox communication, task management, form building, workflow automation, and multi-modal AI agents (text, voice, avatar).
 
 ## Current State
-- **Phase**: Agent Management System Complete
+- **Phase**: Two-Factor Authentication Complete
 - **Backend**: Node.js/Express server with JWT authentication, multi-tenant security
 - **Database**: PostgreSQL with Drizzle ORM and pgvector for embeddings
 - **Frontend**: React with real backend API integration
@@ -190,12 +190,19 @@ AppOwner (Lucidis)
     - List CRUD operations
     - Member management
     - Integration with campaigns for recipient targeting
+16. Two-Factor Authentication (2FA):
+    - TOTP-based 2FA using authenticator apps
+    - QR code generation for setup
+    - Backup codes (8 codes) for recovery
+    - 2FA verification during login flow
+    - Settings UI to enable/disable 2FA
+    - View and regenerate backup codes
+    - Password verification for disabling 2FA
 
 ## Remaining Work
 1. Workflow trigger execution engine
 2. Production build (Tailwind, error tracking)
 3. Stripe billing integration
-4. Two-factor authentication (2FA)
 
 ## Running the App
 ```bash

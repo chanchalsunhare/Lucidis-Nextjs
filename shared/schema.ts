@@ -112,6 +112,9 @@ export const users = pgTable("users", {
       smsUrgent?: boolean;
     };
   }>(),
+  twoFactorSecret: varchar("two_factor_secret", { length: 255 }),
+  twoFactorEnabled: boolean("two_factor_enabled").default(false),
+  twoFactorBackupCodes: jsonb("two_factor_backup_codes").$type<string[]>(),
   isActive: boolean("is_active").default(true),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow(),

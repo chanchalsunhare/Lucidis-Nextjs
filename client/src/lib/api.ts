@@ -50,17 +50,26 @@ class ApiClient {
     return response.json();
   }
 
-  async login(email: string, password: string) {
+  async login(email: string, password: string, twoFactorCode?: string) {
     const result = await this.request<{ 
-      token: string; 
-      user: { id: string; email: string; name: string; role: string };
-      account: { id: string; name: string } | null;
-      workspaces: { id: string; name: string }[];
+      token?: string; 
+      user?: { id: string; email: string; name: string; role: string; twoFactorEnabled?: boolean };
+      account?: { id: string; name: string } | null;
+      workspaces?: { id: string; name: string }[];
+      requiresTwoFactor?: boolean;
+      message?: string;
     }>('/auth/login', {
       method: 'POST',
-      body: { email, password },
+      body: { email, password, twoFactorCode },
     });
-    this.setToken(result.token);
+    
+    if (result.requiresTwoFactor) {
+      return result;
+    }
+    
+    if (result.token) {
+      this.setToken(result.token);
+    }
     return result;
   }
 
@@ -113,6 +122,42 @@ class ApiClient {
 
   async verifyResetToken(token: string) {
     return this.request<{ valid: boolean }>(`/auth/verify-reset-token/${token}`);
+  }
+
+  // Two-Factor Authentication
+  async get2FAStatus() {
+    return this.request<{ enabled: boolean }>('/auth/2fa/status');
+  }
+
+  async setup2FA() {
+    return this.request<{ secret: string; qrCode: string; message: string }>('/auth/2fa/setup', {
+      method: 'POST',
+    });
+  }
+
+  async verify2FA(code: string) {
+    return this.request<{ success: boolean; message: string; backupCodes: string[] }>('/auth/2fa/verify', {
+      method: 'POST',
+      body: { code },
+    });
+  }
+
+  async disable2FA(password: string, code?: string) {
+    return this.request<{ success: boolean; message: string }>('/auth/2fa/disable', {
+      method: 'POST',
+      body: { password, code },
+    });
+  }
+
+  async getBackupCodes() {
+    return this.request<{ backupCodes: string[]; remainingCount: number }>('/auth/2fa/backup-codes');
+  }
+
+  async regenerateBackupCodes(password: string) {
+    return this.request<{ success: boolean; message: string; backupCodes: string[] }>('/auth/2fa/regenerate-backup-codes', {
+      method: 'POST',
+      body: { password },
+    });
   }
 
   async getUserSettings() {

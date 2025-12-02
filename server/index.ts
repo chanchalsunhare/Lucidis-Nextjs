@@ -10,6 +10,8 @@ import {
   departments, teams, userDepartments, userTeams, invitations, activityLog, passwordResetTokens,
 } from "../shared/schema";
 import crypto from "crypto";
+import { authenticator } from "otplib";
+import QRCode from "qrcode";
 import { eq, desc, and, inArray } from "drizzle-orm";
 import { elevenlabsService } from './services/elevenlabs';
 import { tavusService } from './services/tavus';
@@ -169,7 +171,7 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
 
 app.post("/api/auth/login", async (req: Request, res: Response) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, twoFactorCode } = req.body;
     
     if (!email || !password) {
       return res.status(400).json({ error: "Email and password are required" });
@@ -185,6 +187,39 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Invalid credentials" });
     }
     
+    // Check if 2FA is enabled
+    if (user.twoFactorEnabled && user.twoFactorSecret) {
+      if (!twoFactorCode) {
+        // Return special response indicating 2FA is required
+        return res.status(200).json({ 
+          requiresTwoFactor: true,
+          message: "Two-factor authentication code required" 
+        });
+      }
+      
+      // Verify the 2FA code
+      const isValidCode = authenticator.verify({ 
+        token: twoFactorCode, 
+        secret: user.twoFactorSecret 
+      });
+      
+      // Check backup codes if TOTP fails
+      if (!isValidCode) {
+        const backupCodes = user.twoFactorBackupCodes || [];
+        const backupIndex = backupCodes.indexOf(twoFactorCode);
+        
+        if (backupIndex === -1) {
+          return res.status(401).json({ error: "Invalid two-factor authentication code" });
+        }
+        
+        // Remove used backup code
+        const updatedBackupCodes = backupCodes.filter((_, i) => i !== backupIndex);
+        await db.update(users)
+          .set({ twoFactorBackupCodes: updatedBackupCodes })
+          .where(eq(users.id, user.id));
+      }
+    }
+    
     const [account] = user.accountId 
       ? await db.select().from(accounts).where(eq(accounts.id, user.accountId)).limit(1)
       : [null];
@@ -194,6 +229,11 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
       ? await db.select().from(workspaces).where(inArray(workspaces.id, workspaceIds))
       : [];
     
+    // Update last login
+    await db.update(users)
+      .set({ lastLoginAt: new Date() })
+      .where(eq(users.id, user.id));
+    
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role, accountId: user.accountId },
       JWT_SECRET,
@@ -202,7 +242,13 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
     
     res.json({ 
       token, 
-      user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      user: { 
+        id: user.id, 
+        email: user.email, 
+        name: user.name, 
+        role: user.role,
+        twoFactorEnabled: user.twoFactorEnabled 
+      },
       account,
       workspaces: userWorkspacesList
     });
@@ -370,6 +416,239 @@ app.get("/api/auth/verify-reset-token/:token", async (req: Request, res: Respons
   } catch (error) {
     console.error("Verify reset token error:", error);
     res.status(500).json({ valid: false, error: "Failed to verify token" });
+  }
+});
+
+// Two-Factor Authentication endpoints
+app.get("/api/auth/2fa/status", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select({
+      twoFactorEnabled: users.twoFactorEnabled,
+    }).from(users).where(eq(users.id, req.user!.id)).limit(1);
+    
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    res.json({ enabled: user.twoFactorEnabled || false });
+  } catch (error) {
+    console.error("2FA status error:", error);
+    res.status(500).json({ error: "Failed to get 2FA status" });
+  }
+});
+
+app.post("/api/auth/2fa/setup", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    if (user.twoFactorEnabled) {
+      return res.status(400).json({ error: "Two-factor authentication is already enabled" });
+    }
+    
+    // Generate a new secret
+    const secret = authenticator.generateSecret();
+    
+    // Store the secret temporarily (not enabled yet)
+    await db.update(users)
+      .set({ twoFactorSecret: secret })
+      .where(eq(users.id, req.user!.id));
+    
+    // Generate the otpauth URL for QR code
+    const otpauthUrl = authenticator.keyuri(user.email, "Lucidis", secret);
+    
+    // Generate QR code as data URL
+    const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
+    
+    res.json({
+      secret,
+      qrCode: qrCodeDataUrl,
+      message: "Scan the QR code with your authenticator app, then verify with a code"
+    });
+  } catch (error) {
+    console.error("2FA setup error:", error);
+    res.status(500).json({ error: "Failed to setup two-factor authentication" });
+  }
+});
+
+app.post("/api/auth/2fa/verify", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { code } = req.body;
+    
+    if (!code || code.length !== 6) {
+      return res.status(400).json({ error: "Please enter a valid 6-digit code" });
+    }
+    
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    if (!user.twoFactorSecret) {
+      return res.status(400).json({ error: "Two-factor authentication has not been set up" });
+    }
+    
+    if (user.twoFactorEnabled) {
+      return res.status(400).json({ error: "Two-factor authentication is already enabled" });
+    }
+    
+    // Verify the code
+    const isValid = authenticator.verify({ token: code, secret: user.twoFactorSecret });
+    
+    if (!isValid) {
+      return res.status(400).json({ error: "Invalid verification code. Please try again." });
+    }
+    
+    // Generate backup codes
+    const backupCodes: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      backupCodes.push(crypto.randomBytes(4).toString('hex').toUpperCase());
+    }
+    
+    // Enable 2FA
+    await db.update(users)
+      .set({ 
+        twoFactorEnabled: true,
+        twoFactorBackupCodes: backupCodes
+      })
+      .where(eq(users.id, req.user!.id));
+    
+    res.json({
+      success: true,
+      message: "Two-factor authentication has been enabled",
+      backupCodes
+    });
+  } catch (error) {
+    console.error("2FA verify error:", error);
+    res.status(500).json({ error: "Failed to verify two-factor authentication" });
+  }
+});
+
+app.post("/api/auth/2fa/disable", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { password, code } = req.body;
+    
+    if (!password) {
+      return res.status(400).json({ error: "Password is required to disable 2FA" });
+    }
+    
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    
+    if (!user || !user.passwordHash) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    // Verify password
+    const validPassword = await bcrypt.compare(password, user.passwordHash);
+    if (!validPassword) {
+      return res.status(401).json({ error: "Invalid password" });
+    }
+    
+    if (!user.twoFactorEnabled) {
+      return res.status(400).json({ error: "Two-factor authentication is not enabled" });
+    }
+    
+    // Verify 2FA code if provided (optional but recommended)
+    if (code && user.twoFactorSecret) {
+      const isValid = authenticator.verify({ token: code, secret: user.twoFactorSecret });
+      if (!isValid) {
+        // Check backup codes
+        const backupCodes = user.twoFactorBackupCodes || [];
+        if (!backupCodes.includes(code)) {
+          return res.status(400).json({ error: "Invalid verification code" });
+        }
+      }
+    }
+    
+    // Disable 2FA
+    await db.update(users)
+      .set({ 
+        twoFactorEnabled: false,
+        twoFactorSecret: null,
+        twoFactorBackupCodes: null
+      })
+      .where(eq(users.id, req.user!.id));
+    
+    res.json({
+      success: true,
+      message: "Two-factor authentication has been disabled"
+    });
+  } catch (error) {
+    console.error("2FA disable error:", error);
+    res.status(500).json({ error: "Failed to disable two-factor authentication" });
+  }
+});
+
+app.get("/api/auth/2fa/backup-codes", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select({
+      twoFactorEnabled: users.twoFactorEnabled,
+      twoFactorBackupCodes: users.twoFactorBackupCodes,
+    }).from(users).where(eq(users.id, req.user!.id)).limit(1);
+    
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    if (!user.twoFactorEnabled) {
+      return res.status(400).json({ error: "Two-factor authentication is not enabled" });
+    }
+    
+    res.json({
+      backupCodes: user.twoFactorBackupCodes || [],
+      remainingCount: (user.twoFactorBackupCodes || []).length
+    });
+  } catch (error) {
+    console.error("Get backup codes error:", error);
+    res.status(500).json({ error: "Failed to get backup codes" });
+  }
+});
+
+app.post("/api/auth/2fa/regenerate-backup-codes", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { password } = req.body;
+    
+    if (!password) {
+      return res.status(400).json({ error: "Password is required" });
+    }
+    
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    
+    if (!user || !user.passwordHash) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    
+    const validPassword = await bcrypt.compare(password, user.passwordHash);
+    if (!validPassword) {
+      return res.status(401).json({ error: "Invalid password" });
+    }
+    
+    if (!user.twoFactorEnabled) {
+      return res.status(400).json({ error: "Two-factor authentication is not enabled" });
+    }
+    
+    // Generate new backup codes
+    const backupCodes: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      backupCodes.push(crypto.randomBytes(4).toString('hex').toUpperCase());
+    }
+    
+    await db.update(users)
+      .set({ twoFactorBackupCodes: backupCodes })
+      .where(eq(users.id, req.user!.id));
+    
+    res.json({
+      success: true,
+      message: "Backup codes have been regenerated",
+      backupCodes
+    });
+  } catch (error) {
+    console.error("Regenerate backup codes error:", error);
+    res.status(500).json({ error: "Failed to regenerate backup codes" });
   }
 });
 

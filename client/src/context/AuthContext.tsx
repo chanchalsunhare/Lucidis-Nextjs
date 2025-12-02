@@ -18,6 +18,11 @@ interface Workspace {
   name: string;
 }
 
+interface LoginResult {
+  requiresTwoFactor?: boolean;
+  success?: boolean;
+}
+
 interface AuthContextType {
   user: User | null;
   account: Account | null;
@@ -25,7 +30,7 @@ interface AuthContextType {
   currentWorkspace: Workspace | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, twoFactorCode?: string) => Promise<LoginResult>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => void;
   setCurrentWorkspace: (workspace: Workspace) => void;
@@ -67,15 +72,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const login = async (email: string, password: string) => {
-    const result = await api.login(email, password);
-    setUser(result.user);
-    setAccount(result.account);
-    setWorkspaces(result.workspaces);
-    if (result.workspaces.length > 0) {
-      setCurrentWorkspace(result.workspaces[0]);
-      localStorage.setItem('current_workspace_id', result.workspaces[0].id);
+  const login = async (email: string, password: string, twoFactorCode?: string): Promise<LoginResult> => {
+    const result = await api.login(email, password, twoFactorCode);
+    
+    if (result.requiresTwoFactor) {
+      return { requiresTwoFactor: true };
     }
+    
+    if (result.user && result.workspaces) {
+      setUser(result.user);
+      setAccount(result.account || null);
+      setWorkspaces(result.workspaces);
+      if (result.workspaces.length > 0) {
+        setCurrentWorkspace(result.workspaces[0]);
+        localStorage.setItem('current_workspace_id', result.workspaces[0].id);
+      }
+    }
+    
+    return { success: true };
   };
 
   const register = async (email: string, password: string, name: string) => {

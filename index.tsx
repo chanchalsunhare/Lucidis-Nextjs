@@ -1708,6 +1708,100 @@ const SettingsSecurityView = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  
+  // 2FA state
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [show2FASetup, setShow2FASetup] = useState(false);
+  const [show2FADisable, setShow2FADisable] = useState(false);
+  const [showBackupCodes, setShowBackupCodes] = useState(false);
+  const [qrCode, setQrCode] = useState('');
+  const [secret, setSecret] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [twoFAError, setTwoFAError] = useState('');
+  const [twoFASuccess, setTwoFASuccess] = useState('');
+  const [twoFALoading, setTwoFALoading] = useState(false);
+
+  useEffect(() => {
+    const load2FAStatus = async () => {
+      try {
+        const { api } = await import('./client/src/lib/api');
+        const status = await api.get2FAStatus();
+        setTwoFactorEnabled(status.enabled);
+      } catch (err) {
+        console.error('Failed to load 2FA status:', err);
+      }
+    };
+    load2FAStatus();
+  }, []);
+
+  const handleSetup2FA = async () => {
+    setTwoFAError('');
+    setTwoFALoading(true);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const result = await api.setup2FA();
+      setQrCode(result.qrCode);
+      setSecret(result.secret);
+      setShow2FASetup(true);
+    } catch (err) {
+      setTwoFAError(err instanceof Error ? err.message : 'Failed to setup 2FA');
+    } finally {
+      setTwoFALoading(false);
+    }
+  };
+
+  const handleVerify2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTwoFAError('');
+    setTwoFALoading(true);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const result = await api.verify2FA(verificationCode);
+      setBackupCodes(result.backupCodes);
+      setTwoFactorEnabled(true);
+      setTwoFASuccess('Two-factor authentication enabled successfully!');
+      setVerificationCode('');
+    } catch (err) {
+      setTwoFAError(err instanceof Error ? err.message : 'Invalid verification code');
+    } finally {
+      setTwoFALoading(false);
+    }
+  };
+
+  const handleDisable2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTwoFAError('');
+    setTwoFALoading(true);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      await api.disable2FA(disablePassword);
+      setTwoFactorEnabled(false);
+      setShow2FADisable(false);
+      setDisablePassword('');
+      setTwoFASuccess('Two-factor authentication disabled');
+      setTimeout(() => setTwoFASuccess(''), 3000);
+    } catch (err) {
+      setTwoFAError(err instanceof Error ? err.message : 'Failed to disable 2FA');
+    } finally {
+      setTwoFALoading(false);
+    }
+  };
+
+  const handleViewBackupCodes = async () => {
+    setTwoFALoading(true);
+    try {
+      const { api } = await import('./client/src/lib/api');
+      const result = await api.getBackupCodes();
+      setBackupCodes(result.backupCodes);
+      setShowBackupCodes(true);
+    } catch (err) {
+      setTwoFAError(err instanceof Error ? err.message : 'Failed to load backup codes');
+    } finally {
+      setTwoFALoading(false);
+    }
+  };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1747,6 +1841,14 @@ const SettingsSecurityView = () => {
     <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
       <div className="max-w-4xl mx-auto">
         <h2 className="text-2xl font-bold text-gray-900 mb-6">Security</h2>
+        
+        {twoFASuccess && (
+          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg flex items-center gap-2 text-green-700">
+            <Check className="w-5 h-5" />
+            {twoFASuccess}
+          </div>
+        )}
+        
         <div className="space-y-6">
           <div className="bg-white rounded-xl border shadow-sm p-6">
             <h3 className="font-bold mb-4 flex items-center gap-2"><Lock className="w-5 h-5" /> Password</h3>
@@ -1758,12 +1860,44 @@ const SettingsSecurityView = () => {
               Change Password
             </button>
           </div>
+          
           <div className="bg-white rounded-xl border shadow-sm p-6">
             <h3 className="font-bold mb-4 flex items-center gap-2"><Shield className="w-5 h-5" /> Two-Factor Authentication</h3>
-            <p className="text-gray-500 mb-4">Add an extra layer of security to your account.</p>
-            <div className="flex items-center gap-3">
-              <span className="px-2 py-1 bg-yellow-100 text-yellow-800 rounded text-sm">Coming Soon</span>
-            </div>
+            <p className="text-gray-500 mb-4">Add an extra layer of security to your account using an authenticator app.</p>
+            
+            {twoFactorEnabled ? (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <span className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium flex items-center gap-1">
+                    <Check className="w-4 h-4" /> Enabled
+                  </span>
+                </div>
+                <div className="flex gap-3">
+                  <button 
+                    onClick={handleViewBackupCodes}
+                    disabled={twoFALoading}
+                    className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors flex items-center gap-2"
+                  >
+                    <Key className="w-4 h-4" /> View Backup Codes
+                  </button>
+                  <button 
+                    onClick={() => setShow2FADisable(true)}
+                    className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  >
+                    Disable 2FA
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button 
+                onClick={handleSetup2FA}
+                disabled={twoFALoading}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 disabled:opacity-50"
+              >
+                {twoFALoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
+                Enable Two-Factor Authentication
+              </button>
+            )}
           </div>
           <div className="bg-white rounded-xl border shadow-sm p-6">
             <h3 className="font-bold mb-4 flex items-center gap-2"><Key className="w-5 h-5" /> API Keys</h3>
@@ -1860,6 +1994,184 @@ const SettingsSecurityView = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {show2FASetup && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => { setShow2FASetup(false); setTwoFAError(''); }}>
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full mx-4 p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-xl font-bold">Setup Two-Factor Authentication</h3>
+              <button onClick={() => { setShow2FASetup(false); setTwoFAError(''); }} className="text-gray-400 hover:text-gray-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {backupCodes.length > 0 ? (
+              <div>
+                <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-lg">
+                  <div className="flex items-center gap-2 text-green-700 font-medium mb-2">
+                    <Check className="w-5 h-5" /> 2FA Enabled Successfully!
+                  </div>
+                  <p className="text-sm text-green-600">Save these backup codes in a secure location. You can use them to sign in if you lose access to your authenticator app.</p>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-4 mb-4">
+                  <div className="grid grid-cols-2 gap-2">
+                    {backupCodes.map((code, i) => (
+                      <code key={i} className="font-mono text-sm bg-white px-2 py-1 rounded border">{code}</code>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  onClick={() => { setShow2FASetup(false); setBackupCodes([]); setQrCode(''); setSecret(''); }}
+                  className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="text-center mb-6">
+                  <p className="text-gray-600 mb-4">Scan this QR code with your authenticator app (like Google Authenticator, Authy, or 1Password).</p>
+                  {qrCode && <img src={qrCode} alt="QR Code" className="mx-auto w-48 h-48" />}
+                  <details className="mt-4 text-left">
+                    <summary className="text-sm text-blue-600 cursor-pointer">Can't scan? Enter code manually</summary>
+                    <code className="block mt-2 p-2 bg-gray-100 rounded text-sm font-mono break-all">{secret}</code>
+                  </details>
+                </div>
+
+                {twoFAError && (
+                  <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700 text-sm">
+                    <AlertCircle className="w-4 h-4" />
+                    {twoFAError}
+                  </div>
+                )}
+
+                <form onSubmit={handleVerify2FA}>
+                  <div className="mb-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Verification Code</label>
+                    <input
+                      type="text"
+                      value={verificationCode}
+                      onChange={e => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit code"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-center text-lg tracking-widest"
+                      maxLength={6}
+                      required
+                    />
+                  </div>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => { setShow2FASetup(false); setTwoFAError(''); }}
+                      className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={twoFALoading || verificationCode.length !== 6}
+                      className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                    >
+                      {twoFALoading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      Verify & Enable
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {show2FADisable && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => { setShow2FADisable(false); setTwoFAError(''); }}>
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full mx-4 p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-xl font-bold text-red-600">Disable Two-Factor Authentication</h3>
+              <button onClick={() => { setShow2FADisable(false); setTwoFAError(''); }} className="text-gray-400 hover:text-gray-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-yellow-800 text-sm">
+              <strong>Warning:</strong> Disabling 2FA will make your account less secure. Your backup codes will be invalidated.
+            </div>
+
+            {twoFAError && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700 text-sm">
+                <AlertCircle className="w-4 h-4" />
+                {twoFAError}
+              </div>
+            )}
+
+            <form onSubmit={handleDisable2FA}>
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Enter your password to confirm</label>
+                <input
+                  type="password"
+                  value={disablePassword}
+                  onChange={e => setDisablePassword(e.target.value)}
+                  placeholder="Your password"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  required
+                />
+              </div>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => { setShow2FADisable(false); setTwoFAError(''); setDisablePassword(''); }}
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={twoFALoading || !disablePassword}
+                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {twoFALoading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  Disable 2FA
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showBackupCodes && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowBackupCodes(false)}>
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full mx-4 p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-xl font-bold">Backup Codes</h3>
+              <button onClick={() => setShowBackupCodes(false)} className="text-gray-400 hover:text-gray-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-gray-600 mb-4 text-sm">
+              Use these codes to sign in if you lose access to your authenticator app. Each code can only be used once.
+            </p>
+
+            <div className="bg-gray-50 rounded-lg p-4 mb-4">
+              <div className="grid grid-cols-2 gap-2">
+                {backupCodes.map((code, i) => (
+                  <code key={i} className="font-mono text-sm bg-white px-2 py-1 rounded border text-center">{code}</code>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-sm text-gray-500 mb-4">
+              {backupCodes.length} codes remaining
+            </p>
+
+            <button
+              onClick={() => setShowBackupCodes(false)}
+              className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+            >
+              Done
+            </button>
           </div>
         </div>
       )}

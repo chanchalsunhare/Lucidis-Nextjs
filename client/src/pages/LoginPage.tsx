@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, User, ArrowRight, AlertCircle, Check, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, AlertCircle, Check, ArrowLeft, Shield } from 'lucide-react';
 import { api } from '../lib/api';
 
 export function LoginPage() {
@@ -8,9 +8,11 @@ export function LoginPage() {
   const [isRegister, setIsRegister] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
+  const [show2FA, setShow2FA] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -27,10 +29,30 @@ export function LoginPage() {
       if (isRegister) {
         await register(email, password, name);
       } else {
-        await login(email, password);
+        const result = await login(email, password);
+        if (result.requiresTwoFactor) {
+          setShow2FA(true);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handle2FASubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setIsLoading(true);
+
+    try {
+      const result = await login(email, password, twoFactorCode);
+      if (!result.success) {
+        setError('Invalid verification code');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid verification code');
     } finally {
       setIsLoading(false);
     }
@@ -175,6 +197,79 @@ export function LoginPage() {
                   setShowResetPassword(false);
                   setError('');
                   setSuccess('');
+                }}
+                className="text-sm text-slate-400 hover:text-white transition-colors flex items-center gap-1 mx-auto"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to sign in
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (show2FA) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
+        <div className="w-full max-w-md">
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center mb-4">
+              <img src="/attached_assets/lucidis-logo-white.png" alt="Lucidis" className="h-12" />
+            </div>
+            <h1 className="text-xl text-slate-300">Two-Factor Authentication</h1>
+            <p className="text-sm text-slate-500 mt-2">Enter the code from your authenticator app</p>
+          </div>
+
+          <div className="bg-slate-800/50 backdrop-blur-sm rounded-xl border border-slate-700 p-8">
+            {error && (
+              <div className="mb-4 p-3 bg-red-900/20 border border-red-500/30 rounded-lg flex items-center gap-2 text-red-400 text-sm">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handle2FASubmit} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">Verification Code</label>
+                <div className="relative">
+                  <Shield className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={twoFactorCode}
+                    onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    placeholder="Enter 6-digit code or backup code"
+                    className="w-full bg-slate-900/50 border border-slate-600 rounded-lg py-2.5 pl-10 pr-4 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-center text-lg tracking-widest"
+                    required
+                    autoFocus
+                  />
+                </div>
+                <p className="text-xs text-slate-500 mt-2">You can also use a backup code</p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isLoading || twoFactorCode.length < 6}
+                className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 transition-colors"
+              >
+                {isLoading ? (
+                  <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <>
+                    Verify
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="mt-6 text-center">
+              <button
+                onClick={() => {
+                  setShow2FA(false);
+                  setTwoFactorCode('');
+                  setError('');
                 }}
                 className="text-sm text-slate-400 hover:text-white transition-colors flex items-center gap-1 mx-auto"
               >
