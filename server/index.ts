@@ -1361,6 +1361,73 @@ app.patch("/api/account/users/:userId", authenticateToken, async (req: AuthReque
   }
 });
 
+// Get user's organizational memberships (workspaces, departments, teams)
+app.get("/api/account/users/:userId/memberships", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { userId } = req.params;
+
+    const [currentUser] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!currentUser || !currentUser.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!targetUser || targetUser.accountId !== currentUser.accountId) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    // Get workspace memberships
+    const workspaceMemberships = await db.select({
+      workspaceId: userWorkspaces.workspaceId,
+      role: userWorkspaces.role,
+      workspace: {
+        id: workspaces.id,
+        name: workspaces.name,
+      }
+    })
+      .from(userWorkspaces)
+      .innerJoin(workspaces, eq(userWorkspaces.workspaceId, workspaces.id))
+      .where(eq(userWorkspaces.userId, userId));
+
+    // Get department memberships
+    const departmentMemberships = await db.select({
+      departmentId: userDepartments.departmentId,
+      role: userDepartments.role,
+      department: {
+        id: departments.id,
+        name: departments.name,
+        workspaceId: departments.workspaceId,
+      }
+    })
+      .from(userDepartments)
+      .innerJoin(departments, eq(userDepartments.departmentId, departments.id))
+      .where(eq(userDepartments.userId, userId));
+
+    // Get team memberships
+    const teamMemberships = await db.select({
+      teamId: userTeams.teamId,
+      role: userTeams.role,
+      team: {
+        id: teams.id,
+        name: teams.name,
+        departmentId: teams.departmentId,
+      }
+    })
+      .from(userTeams)
+      .innerJoin(teams, eq(userTeams.teamId, teams.id))
+      .where(eq(userTeams.userId, userId));
+
+    res.json({
+      workspaces: workspaceMemberships,
+      departments: departmentMemberships,
+      teams: teamMemberships,
+    });
+  } catch (error) {
+    console.error("Get user memberships error:", error);
+    res.status(500).json({ error: "Failed to get user memberships" });
+  }
+});
+
 // --- Workspace Management ---
 
 // Get all workspaces in account

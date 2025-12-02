@@ -463,6 +463,10 @@ class ApiClient {
     });
   }
 
+  async getUserMemberships(userId: string) {
+    return this.request<UserMemberships>(`/account/users/${userId}/memberships`);
+  }
+
   async getAccountWorkspaces() {
     return this.request<Workspace[]>('/account/workspaces');
   }
