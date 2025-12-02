@@ -86,6 +86,7 @@ import { useVoice } from './client/src/hooks/useVoice';
 import { AvatarModal } from './client/src/components/AvatarModal';
 import { KnowledgeView } from './client/src/components/KnowledgeView';
 import { AgentsView } from './client/src/components/AgentsView';
+import { OrganizationView } from './client/src/components/OrganizationView';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -671,7 +672,6 @@ const WorkflowsView = () => {
 
 const ListsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Lists</h2><EmptyState icon={ListIcon} title="No lists yet" description="Create lists to segment your contacts" /></div>;
 const CampaignsView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Campaigns</h2><EmptyState icon={Megaphone} title="No campaigns yet" description="Create campaigns to engage with citizens" /></div>;
-const OrganizationView = () => <div className="p-8"><h2 className="text-2xl font-bold mb-4">Organization</h2><EmptyState icon={Building} title="Organization structure" description="Manage departments, teams, and users" /></div>;
 const SettingsView = () => (
   <div className="flex-1 bg-gray-50 p-8 overflow-y-auto h-full">
     <div className="max-w-4xl mx-auto">
@@ -742,7 +742,7 @@ const MainApp = () => {
         {currentView === 'workflows' && <WorkflowsView />}
         {currentView === 'knowledge' && <KnowledgeView workspaceId={currentWorkspace?.id || null} />}
         {currentView === 'campaigns' && <CampaignsView />}
-        {currentView === 'organization' && <OrganizationView />}
+        {currentView === 'organization' && currentWorkspace && <OrganizationView workspaceId={currentWorkspace.id} />}
         {currentView === 'settings' && <SettingsView />}
       </div>
     </div>

@@ -438,6 +438,194 @@ class ApiClient {
       body: { fromAgentId, toAgentId, reason, triggeredBy: 'manual' },
     });
   }
+
+  // Organization Management APIs
+  
+  async getAccount() {
+    return this.request<Account>('/account');
+  }
+
+  async updateAccount(data: Partial<Account>) {
+    return this.request<Account>('/account', {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async getAccountUsers() {
+    return this.request<AccountUser[]>('/account/users');
+  }
+
+  async updateAccountUser(userId: string, data: { accountRole?: string; isActive?: boolean; title?: string }) {
+    return this.request<AccountUser>(`/account/users/${userId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async getAccountWorkspaces() {
+    return this.request<Workspace[]>('/account/workspaces');
+  }
+
+  async createWorkspace(data: { name: string; description?: string; icon?: string; color?: string }) {
+    return this.request<Workspace>('/account/workspaces', {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateWorkspace(workspaceId: string, data: Partial<Workspace>) {
+    return this.request<Workspace>(`/workspaces/${workspaceId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async getWorkspaceMembers(workspaceId: string) {
+    return this.request<WorkspaceMember[]>(`/workspaces/${workspaceId}/members`);
+  }
+
+  async addWorkspaceMember(workspaceId: string, userId: string, role: string = 'member') {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/members`, {
+      method: 'POST',
+      body: { userId, role },
+    });
+  }
+
+  async updateWorkspaceMember(workspaceId: string, userId: string, role: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/members/${userId}`, {
+      method: 'PATCH',
+      body: { role },
+    });
+  }
+
+  async removeWorkspaceMember(workspaceId: string, userId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/members/${userId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getDepartments(workspaceId: string) {
+    return this.request<Department[]>(`/workspaces/${workspaceId}/departments`);
+  }
+
+  async createDepartment(workspaceId: string, data: { name: string; description?: string; managerId?: string; icon?: string; color?: string }) {
+    return this.request<Department>(`/workspaces/${workspaceId}/departments`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateDepartment(workspaceId: string, departmentId: string, data: Partial<Department>) {
+    return this.request<Department>(`/workspaces/${workspaceId}/departments/${departmentId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async deleteDepartment(workspaceId: string, departmentId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/departments/${departmentId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getDepartmentMembers(workspaceId: string, departmentId: string) {
+    return this.request<DepartmentMember[]>(`/workspaces/${workspaceId}/departments/${departmentId}/members`);
+  }
+
+  async addDepartmentMember(workspaceId: string, departmentId: string, userId: string, role: string = 'member') {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/departments/${departmentId}/members`, {
+      method: 'POST',
+      body: { userId, role },
+    });
+  }
+
+  async removeDepartmentMember(workspaceId: string, departmentId: string, userId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/departments/${departmentId}/members/${userId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getTeams(workspaceId: string, departmentId: string) {
+    return this.request<Team[]>(`/workspaces/${workspaceId}/departments/${departmentId}/teams`);
+  }
+
+  async createTeam(workspaceId: string, departmentId: string, data: { name: string; description?: string; leadId?: string; icon?: string; color?: string }) {
+    return this.request<Team>(`/workspaces/${workspaceId}/departments/${departmentId}/teams`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async updateTeam(workspaceId: string, departmentId: string, teamId: string, data: Partial<Team>) {
+    return this.request<Team>(`/workspaces/${workspaceId}/departments/${departmentId}/teams/${teamId}`, {
+      method: 'PATCH',
+      body: data,
+    });
+  }
+
+  async deleteTeam(workspaceId: string, departmentId: string, teamId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/departments/${departmentId}/teams/${teamId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getTeamMembers(workspaceId: string, departmentId: string, teamId: string) {
+    return this.request<TeamMember[]>(`/workspaces/${workspaceId}/departments/${departmentId}/teams/${teamId}/members`);
+  }
+
+  async addTeamMember(workspaceId: string, departmentId: string, teamId: string, userId: string, role: string = 'member') {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/departments/${departmentId}/teams/${teamId}/members`, {
+      method: 'POST',
+      body: { userId, role },
+    });
+  }
+
+  async removeTeamMember(workspaceId: string, departmentId: string, teamId: string, userId: string) {
+    return this.request<{ success: boolean }>(`/workspaces/${workspaceId}/departments/${departmentId}/teams/${teamId}/members/${userId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getInvitations() {
+    return this.request<Invitation[]>('/account/invitations');
+  }
+
+  async createInvitation(data: { email: string; role?: string; workspaceId?: string; departmentId?: string; teamId?: string }) {
+    return this.request<Invitation>('/account/invitations', {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async revokeInvitation(invitationId: string) {
+    return this.request<{ success: boolean }>(`/account/invitations/${invitationId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getInvitationDetails(token: string) {
+    return this.request<InvitationDetails>(`/invitations/${token}`);
+  }
+
+  async acceptInvitation(token: string, data: { name?: string; password?: string }) {
+    return this.request<{ success: boolean; token: string; user: { id: string; email: string; name: string } }>(`/invitations/${token}/accept`, {
+      method: 'POST',
+      body: data,
+    });
+  }
+
+  async getActivityLog(limit?: number, offset?: number) {
+    const params = new URLSearchParams();
+    if (limit) params.set('limit', String(limit));
+    if (offset) params.set('offset', String(offset));
+    const query = params.toString() ? `?${params.toString()}` : '';
+    return this.request<ActivityLogEntry[]>(`/account/activity${query}`);
+  }
+
+  async getWorkspaceHierarchy(workspaceId: string) {
+    return this.request<WorkspaceHierarchy>(`/workspaces/${workspaceId}/hierarchy`);
+  }
 }
 
 export interface SearchResult {
@@ -649,6 +837,161 @@ export interface GlobalKnowledgeSource {
   workspaceId: string;
   knowledgeSourceId: string;
   createdAt: string;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  slug?: string;
+  logo?: string;
+  domain?: string;
+  themeConfig?: {
+    primaryColor: string;
+    sidebarBg: string;
+    logoUrl?: string;
+    faviconUrl?: string;
+  };
+  subscriptionStatus?: string;
+  subscriptionPlan?: string;
+  subscriptionExpiresAt?: string;
+  settings?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AccountUser {
+  id: string;
+  email: string;
+  name: string | null;
+  avatar: string | null;
+  title: string | null;
+  accountRole: string;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface Workspace {
+  id: string;
+  accountId: string;
+  name: string;
+  slug?: string;
+  description?: string;
+  icon?: string;
+  color?: string;
+  settings?: Record<string, unknown>;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceMember {
+  userId: string;
+  role: string;
+  createdAt: string;
+  user: {
+    id: string;
+    email: string;
+    name: string | null;
+    avatar: string | null;
+    title: string | null;
+  };
+}
+
+export interface Department {
+  id: string;
+  workspaceId: string;
+  name: string;
+  description?: string;
+  managerId?: string;
+  icon?: string;
+  color?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DepartmentMember {
+  userId: string;
+  role: string;
+  user: {
+    id: string;
+    email: string;
+    name: string | null;
+    avatar: string | null;
+    title: string | null;
+  };
+}
+
+export interface Team {
+  id: string;
+  departmentId: string;
+  name: string;
+  description?: string;
+  leadId?: string;
+  icon?: string;
+  color?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamMember {
+  userId: string;
+  role: string;
+  user: {
+    id: string;
+    email: string;
+    name: string | null;
+    avatar: string | null;
+    title: string | null;
+  };
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  token: string;
+  accountId: string;
+  workspaceId?: string;
+  departmentId?: string;
+  teamId?: string;
+  role: string;
+  status: string;
+  invitedById: string;
+  expiresAt: string;
+  acceptedAt?: string;
+  createdAt: string;
+}
+
+export interface InvitationDetails {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+  expiresAt: string;
+  accountName: string;
+}
+
+export interface ActivityLogEntry {
+  id: string;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  userName: string | null;
+  userEmail: string | null;
+}
+
+export interface WorkspaceHierarchy {
+  workspace: Workspace & { members: Array<{ userId: string; role: string; userName: string; userEmail: string }> };
+  departments: Array<Department & {
+    members: Array<{ departmentId: string; userId: string; role: string; userName: string }>;
+    teams: Array<Team & {
+      members: Array<{ teamId: string; userId: string; role: string; userName: string }>;
+    }>;
+  }>;
 }
 
 export const api = new ApiClient();

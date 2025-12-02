@@ -1,32 +1,93 @@
 import { pgTable, uuid, varchar, text, timestamp, jsonb, integer, boolean, real, primaryKey, vector, index } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
+// Account-level roles
+export type AccountRole = 'owner' | 'admin' | 'member';
+// Workspace-level roles
+export type WorkspaceRole = 'admin' | 'manager' | 'member' | 'viewer';
+// Department-level roles
+export type DepartmentRole = 'manager' | 'member';
+// Team-level roles
+export type TeamRole = 'lead' | 'member';
+
+// Subscription status
+export type SubscriptionStatus = 'trial' | 'active' | 'past_due' | 'canceled' | 'suspended';
+
+// Invitation status
+export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
+
 export const accounts = pgTable("accounts", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 255 }).notNull(),
-  themeConfig: jsonb("theme_config").$type<{ primaryColor: string; sidebarBg: string }>(),
+  slug: varchar("slug", { length: 100 }).unique(),
+  logo: varchar("logo", { length: 500 }),
+  domain: varchar("domain", { length: 255 }),
+  themeConfig: jsonb("theme_config").$type<{ 
+    primaryColor: string; 
+    sidebarBg: string;
+    logoUrl?: string;
+    faviconUrl?: string;
+  }>(),
+  subscriptionStatus: varchar("subscription_status", { length: 50 }).default("trial"),
+  subscriptionPlan: varchar("subscription_plan", { length: 50 }).default("starter"),
+  subscriptionExpiresAt: timestamp("subscription_expires_at"),
+  stripeCustomerId: varchar("stripe_customer_id", { length: 255 }),
+  stripeSubscriptionId: varchar("stripe_subscription_id", { length: 255 }),
+  settings: jsonb("settings").$type<{
+    timezone?: string;
+    dateFormat?: string;
+    language?: string;
+    maxWorkspaces?: number;
+    maxUsersPerWorkspace?: number;
+    features?: string[];
+  }>(),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
+  slug: varchar("slug", { length: 100 }),
+  description: text("description"),
+  icon: varchar("icon", { length: 50 }),
+  color: varchar("color", { length: 20 }),
+  settings: jsonb("settings").$type<{
+    timezone?: string;
+    businessHours?: { start: string; end: string; days: number[] };
+    autoAssign?: boolean;
+    defaultAgentId?: string;
+  }>(),
+  isActive: boolean("is_active").default(true),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const departments = pgTable("departments", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: uuid("workspace_id").references(() => workspaces.id).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  managerId: uuid("manager_id"),
+  icon: varchar("icon", { length: 50 }),
+  color: varchar("color", { length: 20 }),
+  isActive: boolean("is_active").default(true),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const teams = pgTable("teams", {
   id: uuid("id").primaryKey().defaultRandom(),
   departmentId: uuid("department_id").references(() => departments.id).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  leadId: uuid("lead_id"),
+  icon: varchar("icon", { length: 50 }),
+  color: varchar("color", { length: 20 }),
+  isActive: boolean("is_active").default(true),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const users = pgTable("users", {
@@ -34,10 +95,18 @@ export const users = pgTable("users", {
   email: varchar("email", { length: 255 }).unique().notNull(),
   passwordHash: varchar("password_hash", { length: 255 }),
   name: varchar("name", { length: 255 }),
-  role: varchar("role", { length: 50 }).default("agent"),
+  avatar: varchar("avatar", { length: 500 }),
+  phone: varchar("phone", { length: 50 }),
+  title: varchar("title", { length: 100 }),
+  role: varchar("role", { length: 50 }).default("member"),
   accountId: uuid("account_id").references(() => accounts.id),
+  accountRole: varchar("account_role", { length: 50 }).default("member"),
   teamId: uuid("team_id").references(() => teams.id),
+  teamRole: varchar("team_role", { length: 50 }).default("member"),
+  isActive: boolean("is_active").default(true),
+  lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const userWorkspaces = pgTable("user_workspaces", {
@@ -48,6 +117,63 @@ export const userWorkspaces = pgTable("user_workspaces", {
 }, (table) => ({
   pk: primaryKey({ columns: [table.userId, table.workspaceId] }),
 }));
+
+export const userDepartments = pgTable("user_departments", {
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  departmentId: uuid("department_id").references(() => departments.id).notNull(),
+  role: varchar("role", { length: 50 }).default("member"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.userId, table.departmentId] }),
+}));
+
+export const userTeams = pgTable("user_teams", {
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  teamId: uuid("team_id").references(() => teams.id).notNull(),
+  role: varchar("role", { length: 50 }).default("member"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.userId, table.teamId] }),
+}));
+
+export const invitations = pgTable("invitations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: varchar("email", { length: 255 }).notNull(),
+  token: varchar("token", { length: 255 }).unique().notNull(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id),
+  departmentId: uuid("department_id").references(() => departments.id),
+  teamId: uuid("team_id").references(() => teams.id),
+  role: varchar("role", { length: 50 }).default("member"),
+  status: varchar("status", { length: 50 }).default("pending"),
+  invitedById: uuid("invited_by_id").references(() => users.id),
+  expiresAt: timestamp("expires_at").notNull(),
+  acceptedAt: timestamp("accepted_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("invitations_email_idx").on(table.email),
+  index("invitations_token_idx").on(table.token),
+  index("invitations_account_idx").on(table.accountId),
+]);
+
+export const activityLog = pgTable("activity_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id),
+  userId: uuid("user_id").references(() => users.id),
+  action: varchar("action", { length: 100 }).notNull(),
+  entityType: varchar("entity_type", { length: 50 }),
+  entityId: uuid("entity_id"),
+  metadata: jsonb("metadata"),
+  ipAddress: varchar("ip_address", { length: 45 }),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("activity_log_account_idx").on(table.accountId),
+  index("activity_log_workspace_idx").on(table.workspaceId),
+  index("activity_log_user_idx").on(table.userId),
+  index("activity_log_created_idx").on(table.createdAt),
+]);
 
 export const contacts = pgTable("contacts", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -380,6 +506,8 @@ export const globalKnowledgeSources = pgTable("global_knowledge_sources", {
 export const accountsRelations = relations(accounts, ({ many }) => ({
   workspaces: many(workspaces),
   users: many(users),
+  invitations: many(invitations),
+  activityLogs: many(activityLog),
 }));
 
 export const workspacesRelations = relations(workspaces, ({ one, many }) => ({
@@ -392,27 +520,61 @@ export const workspacesRelations = relations(workspaces, ({ one, many }) => ({
   workflows: many(workflows),
   userWorkspaces: many(userWorkspaces),
   channelCredentials: many(channelCredentials),
+  invitations: many(invitations),
+  activityLogs: many(activityLog),
 }));
 
 export const departmentsRelations = relations(departments, ({ one, many }) => ({
   workspace: one(workspaces, { fields: [departments.workspaceId], references: [workspaces.id] }),
   teams: many(teams),
+  userDepartments: many(userDepartments),
+  invitations: many(invitations),
 }));
 
 export const teamsRelations = relations(teams, ({ one, many }) => ({
   department: one(departments, { fields: [teams.departmentId], references: [departments.id] }),
   users: many(users),
+  userTeams: many(userTeams),
+  invitations: many(invitations),
 }));
 
 export const usersRelations = relations(users, ({ one, many }) => ({
   account: one(accounts, { fields: [users.accountId], references: [accounts.id] }),
   team: one(teams, { fields: [users.teamId], references: [teams.id] }),
   userWorkspaces: many(userWorkspaces),
+  userDepartments: many(userDepartments),
+  userTeams: many(userTeams),
+  invitationsSent: many(invitations),
+  activityLogs: many(activityLog),
 }));
 
 export const userWorkspacesRelations = relations(userWorkspaces, ({ one }) => ({
   user: one(users, { fields: [userWorkspaces.userId], references: [users.id] }),
   workspace: one(workspaces, { fields: [userWorkspaces.workspaceId], references: [workspaces.id] }),
+}));
+
+export const userDepartmentsRelations = relations(userDepartments, ({ one }) => ({
+  user: one(users, { fields: [userDepartments.userId], references: [users.id] }),
+  department: one(departments, { fields: [userDepartments.departmentId], references: [departments.id] }),
+}));
+
+export const userTeamsRelations = relations(userTeams, ({ one }) => ({
+  user: one(users, { fields: [userTeams.userId], references: [users.id] }),
+  team: one(teams, { fields: [userTeams.teamId], references: [teams.id] }),
+}));
+
+export const invitationsRelations = relations(invitations, ({ one }) => ({
+  account: one(accounts, { fields: [invitations.accountId], references: [accounts.id] }),
+  workspace: one(workspaces, { fields: [invitations.workspaceId], references: [workspaces.id] }),
+  department: one(departments, { fields: [invitations.departmentId], references: [departments.id] }),
+  team: one(teams, { fields: [invitations.teamId], references: [teams.id] }),
+  invitedBy: one(users, { fields: [invitations.invitedById], references: [users.id] }),
+}));
+
+export const activityLogRelations = relations(activityLog, ({ one }) => ({
+  account: one(accounts, { fields: [activityLog.accountId], references: [accounts.id] }),
+  workspace: one(workspaces, { fields: [activityLog.workspaceId], references: [workspaces.id] }),
+  user: one(users, { fields: [activityLog.userId], references: [users.id] }),
 }));
 
 export const contactsRelations = relations(contacts, ({ one, many }) => ({

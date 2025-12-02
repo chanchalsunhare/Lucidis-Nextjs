@@ -7,7 +7,9 @@ import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { 
   accounts, workspaces, users, userWorkspaces, contacts, conversations, messages, tasks, forms, workflows, knowledgeSources, campaigns, contactLists,
+  departments, teams, userDepartments, userTeams, invitations, activityLog,
 } from "../shared/schema";
+import crypto from "crypto";
 import { eq, desc, and, inArray } from "drizzle-orm";
 import { elevenlabsService } from './services/elevenlabs';
 import { tavusService } from './services/tavus';
@@ -136,8 +138,9 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
       email,
       passwordHash,
       name,
-      role: "account_admin",
+      role: "admin",
       accountId: account.id,
+      accountRole: "owner",
     }).returning();
     
     await db.insert(userWorkspaces).values({
@@ -1103,6 +1106,1150 @@ app.delete("/api/workspaces/:workspaceId/knowledge/global/:knowledgeSourceId", a
   } catch (error) {
     console.error("Remove global knowledge error:", error);
     res.status(500).json({ error: "Failed to remove global knowledge" });
+  }
+});
+
+// ============================================
+// ORGANIZATION MANAGEMENT API
+// ============================================
+
+// Helper to check account admin role
+async function isAccountAdmin(userId: string, accountId: string): Promise<boolean> {
+  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  return user && user.accountId === accountId && (user.accountRole === 'owner' || user.accountRole === 'admin');
+}
+
+// Helper to check workspace admin role
+async function isWorkspaceAdmin(userId: string, workspaceId: string): Promise<boolean> {
+  const [membership] = await db.select()
+    .from(userWorkspaces)
+    .where(and(
+      eq(userWorkspaces.userId, userId),
+      eq(userWorkspaces.workspaceId, workspaceId)
+    ))
+    .limit(1);
+  return membership && (membership.role === 'admin' || membership.role === 'manager');
+}
+
+// Log activity
+async function logActivity(accountId: string, action: string, options: {
+  workspaceId?: string;
+  userId?: string;
+  entityType?: string;
+  entityId?: string;
+  metadata?: any;
+  ipAddress?: string;
+}) {
+  try {
+    await db.insert(activityLog).values({
+      accountId,
+      action,
+      workspaceId: options.workspaceId,
+      userId: options.userId,
+      entityType: options.entityType,
+      entityId: options.entityId,
+      metadata: options.metadata,
+      ipAddress: options.ipAddress,
+    });
+  } catch (err) {
+    console.error("Failed to log activity:", err);
+  }
+}
+
+// --- Account Management ---
+
+// Get current account details
+app.get("/api/account", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const [account] = await db.select().from(accounts).where(eq(accounts.id, user.accountId)).limit(1);
+    if (!account) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    res.json(account);
+  } catch (error) {
+    console.error("Get account error:", error);
+    res.status(500).json({ error: "Failed to get account" });
+  }
+});
+
+// Update account settings
+app.patch("/api/account", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const isAdmin = await isAccountAdmin(req.user!.id, user.accountId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only account admins can update account settings" });
+    }
+
+    const { name, logo, domain, themeConfig, settings } = req.body;
+    const updateData: any = { updatedAt: new Date() };
+    if (name) updateData.name = name;
+    if (logo !== undefined) updateData.logo = logo;
+    if (domain !== undefined) updateData.domain = domain;
+    if (themeConfig !== undefined) updateData.themeConfig = themeConfig;
+    if (settings !== undefined) updateData.settings = settings;
+
+    const [updated] = await db.update(accounts)
+      .set(updateData)
+      .where(eq(accounts.id, user.accountId))
+      .returning();
+
+    await logActivity(user.accountId, 'account.updated', {
+      userId: req.user!.id,
+      entityType: 'account',
+      entityId: user.accountId,
+      metadata: updateData,
+    });
+
+    res.json(updated);
+  } catch (error) {
+    console.error("Update account error:", error);
+    res.status(500).json({ error: "Failed to update account" });
+  }
+});
+
+// Get all users in account
+app.get("/api/account/users", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const accountUsers = await db.select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      avatar: users.avatar,
+      title: users.title,
+      accountRole: users.accountRole,
+      isActive: users.isActive,
+      lastLoginAt: users.lastLoginAt,
+      createdAt: users.createdAt,
+    })
+      .from(users)
+      .where(eq(users.accountId, user.accountId))
+      .orderBy(desc(users.createdAt));
+
+    res.json(accountUsers);
+  } catch (error) {
+    console.error("Get account users error:", error);
+    res.status(500).json({ error: "Failed to get users" });
+  }
+});
+
+// Update user role in account
+app.patch("/api/account/users/:userId", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { userId } = req.params;
+    const { accountRole, isActive, title } = req.body;
+
+    const [currentUser] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!currentUser || !currentUser.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const isAdmin = await isAccountAdmin(req.user!.id, currentUser.accountId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only account admins can update users" });
+    }
+
+    const [targetUser] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!targetUser || targetUser.accountId !== currentUser.accountId) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const updateData: any = { updatedAt: new Date() };
+    if (accountRole !== undefined) updateData.accountRole = accountRole;
+    if (isActive !== undefined) updateData.isActive = isActive;
+    if (title !== undefined) updateData.title = title;
+
+    const [updated] = await db.update(users)
+      .set(updateData)
+      .where(eq(users.id, userId))
+      .returning();
+
+    await logActivity(currentUser.accountId, 'user.updated', {
+      userId: req.user!.id,
+      entityType: 'user',
+      entityId: userId,
+      metadata: updateData,
+    });
+
+    res.json(updated);
+  } catch (error) {
+    console.error("Update user error:", error);
+    res.status(500).json({ error: "Failed to update user" });
+  }
+});
+
+// --- Workspace Management ---
+
+// Get all workspaces in account
+app.get("/api/account/workspaces", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const accountWorkspaces = await db.select()
+      .from(workspaces)
+      .where(eq(workspaces.accountId, user.accountId))
+      .orderBy(desc(workspaces.createdAt));
+
+    res.json(accountWorkspaces);
+  } catch (error) {
+    console.error("Get workspaces error:", error);
+    res.status(500).json({ error: "Failed to get workspaces" });
+  }
+});
+
+// Create workspace
+app.post("/api/account/workspaces", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const isAdmin = await isAccountAdmin(req.user!.id, user.accountId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only account admins can create workspaces" });
+    }
+
+    const { name, description, icon, color, settings } = req.body;
+    if (!name) {
+      return res.status(400).json({ error: "Name is required" });
+    }
+
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+    const [workspace] = await db.insert(workspaces).values({
+      accountId: user.accountId,
+      name,
+      slug,
+      description,
+      icon,
+      color,
+      settings,
+    }).returning();
+
+    // Add creator as workspace admin
+    await db.insert(userWorkspaces).values({
+      userId: req.user!.id,
+      workspaceId: workspace.id,
+      role: 'admin',
+    });
+
+    await logActivity(user.accountId, 'workspace.created', {
+      userId: req.user!.id,
+      workspaceId: workspace.id,
+      entityType: 'workspace',
+      entityId: workspace.id,
+      metadata: { name },
+    });
+
+    res.json(workspace);
+  } catch (error) {
+    console.error("Create workspace error:", error);
+    res.status(500).json({ error: "Failed to create workspace" });
+  }
+});
+
+// Update workspace
+app.patch("/api/workspaces/:workspaceId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can update workspace" });
+    }
+
+    const { name, description, icon, color, settings, isActive } = req.body;
+    const updateData: any = { updatedAt: new Date() };
+    if (name) updateData.name = name;
+    if (description !== undefined) updateData.description = description;
+    if (icon !== undefined) updateData.icon = icon;
+    if (color !== undefined) updateData.color = color;
+    if (settings !== undefined) updateData.settings = settings;
+    if (isActive !== undefined) updateData.isActive = isActive;
+
+    const [updated] = await db.update(workspaces)
+      .set(updateData)
+      .where(eq(workspaces.id, workspaceId))
+      .returning();
+
+    res.json(updated);
+  } catch (error) {
+    console.error("Update workspace error:", error);
+    res.status(500).json({ error: "Failed to update workspace" });
+  }
+});
+
+// Get workspace members
+app.get("/api/workspaces/:workspaceId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+
+    const members = await db.select({
+      userId: userWorkspaces.userId,
+      role: userWorkspaces.role,
+      createdAt: userWorkspaces.createdAt,
+      user: {
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        avatar: users.avatar,
+        title: users.title,
+      }
+    })
+      .from(userWorkspaces)
+      .innerJoin(users, eq(userWorkspaces.userId, users.id))
+      .where(eq(userWorkspaces.workspaceId, workspaceId));
+
+    res.json(members);
+  } catch (error) {
+    console.error("Get workspace members error:", error);
+    res.status(500).json({ error: "Failed to get members" });
+  }
+});
+
+// Add member to workspace
+app.post("/api/workspaces/:workspaceId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { userId, role = 'member' } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can add members" });
+    }
+
+    await db.insert(userWorkspaces).values({
+      userId,
+      workspaceId,
+      role,
+    }).onConflictDoUpdate({
+      target: [userWorkspaces.userId, userWorkspaces.workspaceId],
+      set: { role },
+    });
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Add workspace member error:", error);
+    res.status(500).json({ error: "Failed to add member" });
+  }
+});
+
+// Update member role in workspace
+app.patch("/api/workspaces/:workspaceId/members/:userId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, userId } = req.params;
+    const { role } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can update member roles" });
+    }
+
+    await db.update(userWorkspaces)
+      .set({ role })
+      .where(and(
+        eq(userWorkspaces.userId, userId),
+        eq(userWorkspaces.workspaceId, workspaceId)
+      ));
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Update workspace member error:", error);
+    res.status(500).json({ error: "Failed to update member" });
+  }
+});
+
+// Remove member from workspace
+app.delete("/api/workspaces/:workspaceId/members/:userId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, userId } = req.params;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can remove members" });
+    }
+
+    await db.delete(userWorkspaces)
+      .where(and(
+        eq(userWorkspaces.userId, userId),
+        eq(userWorkspaces.workspaceId, workspaceId)
+      ));
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Remove workspace member error:", error);
+    res.status(500).json({ error: "Failed to remove member" });
+  }
+});
+
+// --- Department Management ---
+
+// Get all departments in workspace
+app.get("/api/workspaces/:workspaceId/departments", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+
+    const depts = await db.select()
+      .from(departments)
+      .where(eq(departments.workspaceId, workspaceId))
+      .orderBy(departments.name);
+
+    res.json(depts);
+  } catch (error) {
+    console.error("Get departments error:", error);
+    res.status(500).json({ error: "Failed to get departments" });
+  }
+});
+
+// Create department
+app.post("/api/workspaces/:workspaceId/departments", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+    const { name, description, managerId, icon, color } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can create departments" });
+    }
+
+    if (!name) {
+      return res.status(400).json({ error: "Name is required" });
+    }
+
+    const [dept] = await db.insert(departments).values({
+      workspaceId,
+      name,
+      description,
+      managerId,
+      icon,
+      color,
+    }).returning();
+
+    res.json(dept);
+  } catch (error) {
+    console.error("Create department error:", error);
+    res.status(500).json({ error: "Failed to create department" });
+  }
+});
+
+// Update department
+app.patch("/api/workspaces/:workspaceId/departments/:departmentId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, departmentId } = req.params;
+    const { name, description, managerId, icon, color, isActive } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can update departments" });
+    }
+
+    const updateData: any = { updatedAt: new Date() };
+    if (name) updateData.name = name;
+    if (description !== undefined) updateData.description = description;
+    if (managerId !== undefined) updateData.managerId = managerId;
+    if (icon !== undefined) updateData.icon = icon;
+    if (color !== undefined) updateData.color = color;
+    if (isActive !== undefined) updateData.isActive = isActive;
+
+    const [updated] = await db.update(departments)
+      .set(updateData)
+      .where(and(
+        eq(departments.id, departmentId),
+        eq(departments.workspaceId, workspaceId)
+      ))
+      .returning();
+
+    res.json(updated);
+  } catch (error) {
+    console.error("Update department error:", error);
+    res.status(500).json({ error: "Failed to update department" });
+  }
+});
+
+// Delete department
+app.delete("/api/workspaces/:workspaceId/departments/:departmentId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, departmentId } = req.params;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can delete departments" });
+    }
+
+    await db.delete(departments)
+      .where(and(
+        eq(departments.id, departmentId),
+        eq(departments.workspaceId, workspaceId)
+      ));
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Delete department error:", error);
+    res.status(500).json({ error: "Failed to delete department" });
+  }
+});
+
+// Get department members
+app.get("/api/workspaces/:workspaceId/departments/:departmentId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { departmentId } = req.params;
+
+    const members = await db.select({
+      userId: userDepartments.userId,
+      role: userDepartments.role,
+      user: {
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        avatar: users.avatar,
+        title: users.title,
+      }
+    })
+      .from(userDepartments)
+      .innerJoin(users, eq(userDepartments.userId, users.id))
+      .where(eq(userDepartments.departmentId, departmentId));
+
+    res.json(members);
+  } catch (error) {
+    console.error("Get department members error:", error);
+    res.status(500).json({ error: "Failed to get members" });
+  }
+});
+
+// Add member to department
+app.post("/api/workspaces/:workspaceId/departments/:departmentId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, departmentId } = req.params;
+    const { userId, role = 'member' } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can add department members" });
+    }
+
+    await db.insert(userDepartments).values({
+      userId,
+      departmentId,
+      role,
+    }).onConflictDoUpdate({
+      target: [userDepartments.userId, userDepartments.departmentId],
+      set: { role },
+    });
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Add department member error:", error);
+    res.status(500).json({ error: "Failed to add member" });
+  }
+});
+
+// Remove member from department
+app.delete("/api/workspaces/:workspaceId/departments/:departmentId/members/:userId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, departmentId, userId } = req.params;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can remove department members" });
+    }
+
+    await db.delete(userDepartments)
+      .where(and(
+        eq(userDepartments.userId, userId),
+        eq(userDepartments.departmentId, departmentId)
+      ));
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Remove department member error:", error);
+    res.status(500).json({ error: "Failed to remove member" });
+  }
+});
+
+// --- Team Management ---
+
+// Get all teams in department
+app.get("/api/workspaces/:workspaceId/departments/:departmentId/teams", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { departmentId } = req.params;
+
+    const teamsList = await db.select()
+      .from(teams)
+      .where(eq(teams.departmentId, departmentId))
+      .orderBy(teams.name);
+
+    res.json(teamsList);
+  } catch (error) {
+    console.error("Get teams error:", error);
+    res.status(500).json({ error: "Failed to get teams" });
+  }
+});
+
+// Create team
+app.post("/api/workspaces/:workspaceId/departments/:departmentId/teams", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, departmentId } = req.params;
+    const { name, description, leadId, icon, color } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can create teams" });
+    }
+
+    if (!name) {
+      return res.status(400).json({ error: "Name is required" });
+    }
+
+    const [team] = await db.insert(teams).values({
+      departmentId,
+      name,
+      description,
+      leadId,
+      icon,
+      color,
+    }).returning();
+
+    res.json(team);
+  } catch (error) {
+    console.error("Create team error:", error);
+    res.status(500).json({ error: "Failed to create team" });
+  }
+});
+
+// Update team
+app.patch("/api/workspaces/:workspaceId/departments/:departmentId/teams/:teamId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, teamId } = req.params;
+    const { name, description, leadId, icon, color, isActive } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can update teams" });
+    }
+
+    const updateData: any = { updatedAt: new Date() };
+    if (name) updateData.name = name;
+    if (description !== undefined) updateData.description = description;
+    if (leadId !== undefined) updateData.leadId = leadId;
+    if (icon !== undefined) updateData.icon = icon;
+    if (color !== undefined) updateData.color = color;
+    if (isActive !== undefined) updateData.isActive = isActive;
+
+    const [updated] = await db.update(teams)
+      .set(updateData)
+      .where(eq(teams.id, teamId))
+      .returning();
+
+    res.json(updated);
+  } catch (error) {
+    console.error("Update team error:", error);
+    res.status(500).json({ error: "Failed to update team" });
+  }
+});
+
+// Delete team
+app.delete("/api/workspaces/:workspaceId/departments/:departmentId/teams/:teamId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, teamId } = req.params;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can delete teams" });
+    }
+
+    await db.delete(teams).where(eq(teams.id, teamId));
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Delete team error:", error);
+    res.status(500).json({ error: "Failed to delete team" });
+  }
+});
+
+// Get team members
+app.get("/api/workspaces/:workspaceId/departments/:departmentId/teams/:teamId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { teamId } = req.params;
+
+    const members = await db.select({
+      userId: userTeams.userId,
+      role: userTeams.role,
+      user: {
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        avatar: users.avatar,
+        title: users.title,
+      }
+    })
+      .from(userTeams)
+      .innerJoin(users, eq(userTeams.userId, users.id))
+      .where(eq(userTeams.teamId, teamId));
+
+    res.json(members);
+  } catch (error) {
+    console.error("Get team members error:", error);
+    res.status(500).json({ error: "Failed to get members" });
+  }
+});
+
+// Add member to team
+app.post("/api/workspaces/:workspaceId/departments/:departmentId/teams/:teamId/members", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, teamId } = req.params;
+    const { userId, role = 'member' } = req.body;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can add team members" });
+    }
+
+    await db.insert(userTeams).values({
+      userId,
+      teamId,
+      role,
+    }).onConflictDoUpdate({
+      target: [userTeams.userId, userTeams.teamId],
+      set: { role },
+    });
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Add team member error:", error);
+    res.status(500).json({ error: "Failed to add member" });
+  }
+});
+
+// Remove member from team
+app.delete("/api/workspaces/:workspaceId/departments/:departmentId/teams/:teamId/members/:userId", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId, teamId, userId } = req.params;
+
+    const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only workspace admins can remove team members" });
+    }
+
+    await db.delete(userTeams)
+      .where(and(
+        eq(userTeams.userId, userId),
+        eq(userTeams.teamId, teamId)
+      ));
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Remove team member error:", error);
+    res.status(500).json({ error: "Failed to remove member" });
+  }
+});
+
+// --- Invitation Management ---
+
+// Get pending invitations for account
+app.get("/api/account/invitations", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const accountInvitations = await db.select()
+      .from(invitations)
+      .where(and(
+        eq(invitations.accountId, user.accountId),
+        eq(invitations.status, 'pending')
+      ))
+      .orderBy(desc(invitations.createdAt));
+
+    res.json(accountInvitations);
+  } catch (error) {
+    console.error("Get invitations error:", error);
+    res.status(500).json({ error: "Failed to get invitations" });
+  }
+});
+
+// Create invitation
+app.post("/api/account/invitations", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { email, role, workspaceId, departmentId, teamId } = req.body;
+
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const isAdmin = await isAccountAdmin(req.user!.id, user.accountId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only account admins can send invitations" });
+    }
+
+    if (!email) {
+      return res.status(400).json({ error: "Email is required" });
+    }
+
+    // Check if user already exists
+    const [existingUser] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (existingUser && existingUser.accountId === user.accountId) {
+      return res.status(400).json({ error: "User is already a member of this account" });
+    }
+
+    // Check for existing pending invitation
+    const [existingInvite] = await db.select()
+      .from(invitations)
+      .where(and(
+        eq(invitations.email, email),
+        eq(invitations.accountId, user.accountId),
+        eq(invitations.status, 'pending')
+      ))
+      .limit(1);
+
+    if (existingInvite) {
+      return res.status(400).json({ error: "Invitation already pending for this email" });
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    const [invitation] = await db.insert(invitations).values({
+      email,
+      token,
+      accountId: user.accountId,
+      workspaceId,
+      departmentId,
+      teamId,
+      role: role || 'member',
+      invitedById: req.user!.id,
+      expiresAt,
+    }).returning();
+
+    await logActivity(user.accountId, 'invitation.created', {
+      userId: req.user!.id,
+      entityType: 'invitation',
+      entityId: invitation.id,
+      metadata: { email, role },
+    });
+
+    res.json(invitation);
+  } catch (error) {
+    console.error("Create invitation error:", error);
+    res.status(500).json({ error: "Failed to create invitation" });
+  }
+});
+
+// Revoke invitation
+app.delete("/api/account/invitations/:invitationId", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const { invitationId } = req.params;
+
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const isAdmin = await isAccountAdmin(req.user!.id, user.accountId);
+    if (!isAdmin) {
+      return res.status(403).json({ error: "Only account admins can revoke invitations" });
+    }
+
+    await db.update(invitations)
+      .set({ status: 'revoked' })
+      .where(and(
+        eq(invitations.id, invitationId),
+        eq(invitations.accountId, user.accountId)
+      ));
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Revoke invitation error:", error);
+    res.status(500).json({ error: "Failed to revoke invitation" });
+  }
+});
+
+// Accept invitation (public endpoint - no auth required, token is the auth)
+app.post("/api/invitations/:token/accept", async (req: Request, res: Response) => {
+  try {
+    const { token } = req.params;
+    const { name, password } = req.body;
+
+    const [invitation] = await db.select()
+      .from(invitations)
+      .where(eq(invitations.token, token))
+      .limit(1);
+
+    if (!invitation) {
+      return res.status(404).json({ error: "Invitation not found" });
+    }
+
+    if (invitation.status !== 'pending') {
+      return res.status(400).json({ error: "Invitation is no longer valid" });
+    }
+
+    if (new Date() > new Date(invitation.expiresAt)) {
+      await db.update(invitations)
+        .set({ status: 'expired' })
+        .where(eq(invitations.id, invitation.id));
+      return res.status(400).json({ error: "Invitation has expired" });
+    }
+
+    // Check if user already exists
+    let [user] = await db.select().from(users).where(eq(users.email, invitation.email)).limit(1);
+
+    if (user) {
+      // Existing user - add to account
+      await db.update(users)
+        .set({ 
+          accountId: invitation.accountId,
+          accountRole: invitation.role || 'member',
+        })
+        .where(eq(users.id, user.id));
+    } else {
+      // New user - create account
+      if (!password) {
+        return res.status(400).json({ error: "Password is required for new users" });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      [user] = await db.insert(users).values({
+        email: invitation.email,
+        passwordHash,
+        name: name || invitation.email.split('@')[0],
+        accountId: invitation.accountId,
+        accountRole: invitation.role || 'member',
+      }).returning();
+    }
+
+    // Add to workspace if specified
+    if (invitation.workspaceId) {
+      await db.insert(userWorkspaces).values({
+        userId: user.id,
+        workspaceId: invitation.workspaceId,
+        role: invitation.role || 'member',
+      }).onConflictDoNothing();
+    }
+
+    // Add to department if specified
+    if (invitation.departmentId) {
+      await db.insert(userDepartments).values({
+        userId: user.id,
+        departmentId: invitation.departmentId,
+        role: invitation.role || 'member',
+      }).onConflictDoNothing();
+    }
+
+    // Add to team if specified
+    if (invitation.teamId) {
+      await db.insert(userTeams).values({
+        userId: user.id,
+        teamId: invitation.teamId,
+        role: invitation.role || 'member',
+      }).onConflictDoNothing();
+    }
+
+    // Mark invitation as accepted
+    await db.update(invitations)
+      .set({ 
+        status: 'accepted',
+        acceptedAt: new Date(),
+      })
+      .where(eq(invitations.id, invitation.id));
+
+    await logActivity(invitation.accountId, 'invitation.accepted', {
+      userId: user.id,
+      entityType: 'invitation',
+      entityId: invitation.id,
+      metadata: { email: invitation.email },
+    });
+
+    // Generate token for auto-login
+    const jwtToken = jwt.sign(
+      { id: user.id, email: user.email, role: user.role, accountId: user.accountId },
+      JWT_SECRET!,
+      { expiresIn: '7d' }
+    );
+
+    res.json({ 
+      success: true, 
+      token: jwtToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        accountId: user.accountId,
+      }
+    });
+  } catch (error) {
+    console.error("Accept invitation error:", error);
+    res.status(500).json({ error: "Failed to accept invitation" });
+  }
+});
+
+// Get invitation details (public endpoint for invitation page)
+app.get("/api/invitations/:token", async (req: Request, res: Response) => {
+  try {
+    const { token } = req.params;
+
+    const [invitation] = await db.select({
+      id: invitations.id,
+      email: invitations.email,
+      role: invitations.role,
+      status: invitations.status,
+      expiresAt: invitations.expiresAt,
+      accountName: accounts.name,
+    })
+      .from(invitations)
+      .innerJoin(accounts, eq(invitations.accountId, accounts.id))
+      .where(eq(invitations.token, token))
+      .limit(1);
+
+    if (!invitation) {
+      return res.status(404).json({ error: "Invitation not found" });
+    }
+
+    res.json(invitation);
+  } catch (error) {
+    console.error("Get invitation error:", error);
+    res.status(500).json({ error: "Failed to get invitation" });
+  }
+});
+
+// --- Activity Log ---
+
+// Get activity log for account
+app.get("/api/account/activity", authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const [user] = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!user || !user.accountId) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+
+    const limit = parseInt(req.query.limit as string) || 50;
+    const offset = parseInt(req.query.offset as string) || 0;
+
+    const logs = await db.select({
+      id: activityLog.id,
+      action: activityLog.action,
+      entityType: activityLog.entityType,
+      entityId: activityLog.entityId,
+      metadata: activityLog.metadata,
+      createdAt: activityLog.createdAt,
+      userName: users.name,
+      userEmail: users.email,
+    })
+      .from(activityLog)
+      .leftJoin(users, eq(activityLog.userId, users.id))
+      .where(eq(activityLog.accountId, user.accountId))
+      .orderBy(desc(activityLog.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    res.json(logs);
+  } catch (error) {
+    console.error("Get activity log error:", error);
+    res.status(500).json({ error: "Failed to get activity log" });
+  }
+});
+
+// --- Organization Hierarchy View ---
+
+// Get full organization hierarchy
+app.get("/api/workspaces/:workspaceId/hierarchy", authenticateToken, requireWorkspaceAccess, async (req: AuthRequest, res: Response) => {
+  try {
+    const { workspaceId } = req.params;
+
+    // Get workspace
+    const [workspace] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+    if (!workspace) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+
+    // Get all departments
+    const depts = await db.select().from(departments).where(eq(departments.workspaceId, workspaceId));
+
+    // Get all teams for these departments
+    const deptIds = depts.map(d => d.id);
+    const teamsList = deptIds.length > 0 
+      ? await db.select().from(teams).where(inArray(teams.departmentId, deptIds))
+      : [];
+
+    // Get workspace members
+    const wsMembers = await db.select({
+      userId: userWorkspaces.userId,
+      role: userWorkspaces.role,
+      userName: users.name,
+      userEmail: users.email,
+    })
+      .from(userWorkspaces)
+      .innerJoin(users, eq(userWorkspaces.userId, users.id))
+      .where(eq(userWorkspaces.workspaceId, workspaceId));
+
+    // Get department members
+    const deptMembers = deptIds.length > 0
+      ? await db.select({
+          departmentId: userDepartments.departmentId,
+          userId: userDepartments.userId,
+          role: userDepartments.role,
+          userName: users.name,
+        })
+          .from(userDepartments)
+          .innerJoin(users, eq(userDepartments.userId, users.id))
+          .where(inArray(userDepartments.departmentId, deptIds))
+      : [];
+
+    // Get team members
+    const teamIds = teamsList.map(t => t.id);
+    const teamMembers = teamIds.length > 0
+      ? await db.select({
+          teamId: userTeams.teamId,
+          userId: userTeams.userId,
+          role: userTeams.role,
+          userName: users.name,
+        })
+          .from(userTeams)
+          .innerJoin(users, eq(userTeams.userId, users.id))
+          .where(inArray(userTeams.teamId, teamIds))
+      : [];
+
+    // Build hierarchy
+    const hierarchy = {
+      workspace: {
+        ...workspace,
+        members: wsMembers,
+      },
+      departments: depts.map(dept => ({
+        ...dept,
+        members: deptMembers.filter(m => m.departmentId === dept.id),
+        teams: teamsList
+          .filter(t => t.departmentId === dept.id)
+          .map(team => ({
+            ...team,
+            members: teamMembers.filter(m => m.teamId === team.id),
+          })),
+      })),
+    };
+
+    res.json(hierarchy);
+  } catch (error) {
+    console.error("Get hierarchy error:", error);
+    res.status(500).json({ error: "Failed to get hierarchy" });
   }
 });
 
