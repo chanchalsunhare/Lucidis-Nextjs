@@ -358,17 +358,6 @@ class ApiClient {
     });
   }
 
-  async getForms(workspaceId: string) {
-    return this.request<Form[]>(`/workspaces/${workspaceId}/forms`);
-  }
-
-  async createForm(workspaceId: string, data: { name: string; schema?: unknown }) {
-    return this.request<Form>(`/workspaces/${workspaceId}/forms`, {
-      method: 'POST',
-      body: data,
-    });
-  }
-
   async getWorkflows(workspaceId: string) {
     return this.request<Workflow[]>(`/workspaces/${workspaceId}/workflows`);
   }
@@ -419,10 +408,6 @@ class ApiClient {
       method: 'POST',
       body: { query, conversationId },
     });
-  }
-
-  async getCampaigns(workspaceId: string) {
-    return this.request<Campaign[]>(`/workspaces/${workspaceId}/campaigns`);
   }
 
   async getContactLists(workspaceId: string) {

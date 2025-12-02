@@ -163,11 +163,39 @@ AppOwner (Lucidis)
       - Invitations (pending invites, send new invites)
       - Settings (account name, subscription info)
     - Role enforcement at each level (accountRole, workspace role, departmentRole, teamRole)
+11. Password Management System:
+    - Change password (with current password verification)
+    - Forgot password flow (email reset link)
+    - Password reset with token validation
+    - Token invalidation for security
+12. User Settings Persistence:
+    - Timezone settings saved to database
+    - Date format preferences
+    - Notification preferences (email, daily digest, SMS urgent)
+    - Server-side validation of settings
+13. Form Builder & Submissions:
+    - Drag-and-drop form builder with field types (text, email, phone, textarea, select, radio, checkbox, date)
+    - Public form URLs via slug-based access
+    - Embed code generation
+    - Form submissions storage and viewing
+    - Contact creation from form submissions
+14. Campaign Management:
+    - Campaign CRUD operations
+    - Multi-channel support (email, SMS, WhatsApp)
+    - Contact list management with member association
+    - Recipient list selection
+    - Send campaign functionality
+    - Campaign status tracking (draft, scheduled, sent)
+15. Contact Lists:
+    - List CRUD operations
+    - Member management
+    - Integration with campaigns for recipient targeting
 
 ## Remaining Work
 1. Workflow trigger execution engine
 2. Production build (Tailwind, error tracking)
 3. Stripe billing integration
+4. Two-factor authentication (2FA)
 
 ## Running the App
 ```bash
