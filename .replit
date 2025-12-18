@@ -51,3 +51,8 @@ externalPort = 3002
 
 [userenv.shared]
 JWT_SECRET = "6OPJ499bkztyBc9EXI9s02rjcR5uYwJG1SUnhZCzf7E="
+
+[deployment]
+build = ["sh", "-c", "npm run build "]
+run = ["sh", "-c", "npm start"]
+deploymentTarget = "cloudrun"
