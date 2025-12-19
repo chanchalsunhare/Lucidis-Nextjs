@@ -5,6 +5,9 @@ import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
+import path from "path";
+import { fileURLToPath } from "url";
+
 import {
   accounts,
   workspaces,
@@ -56,6 +59,9 @@ if (!JWT_SECRET) {
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
 const TAVUS_API_KEY = process.env.TAVUS_API_KEY;
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 if (!ELEVENLABS_API_KEY) {
   console.warn(
     "WARNING: ELEVENLABS_API_KEY not configured - voice features will be disabled",
@@ -81,6 +87,10 @@ const io = new Server(httpServer, {
 app.use(cors());
 app.use("/api/voice/stt", express.raw({ type: "audio/webm", limit: "10mb" }));
 app.use(express.json());
+const distPath = path.join(__dirname, "..", "client", "dist"); // Adjust if server/ is nested differently
+
+// Serve static files from the Vite build
+app.use(express.static(distPath));
 
 interface AuthUser {
   id: string;
@@ -4255,11 +4265,9 @@ app.delete(
 
       const isAdmin = await isWorkspaceAdmin(req.user!.id, workspaceId);
       if (!isAdmin) {
-        return res
-          .status(403)
-          .json({
-            error: "Only workspace admins can remove department members",
-          });
+        return res.status(403).json({
+          error: "Only workspace admins can remove department members",
+        });
       }
 
       await db
@@ -5007,6 +5015,15 @@ app.get(
     }
   },
 );
+
+// SPA fallback - MUST use named wildcard for Express 5
+app.get("/*splat", (req, res) => {
+  // Skip actual API routes
+  if (req.path.startsWith("/api/")) {
+    return res.status(404).json({ error: "API endpoint not found" });
+  }
+  res.sendFile(path.join(distPath, "index.html"));
+});
 
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
