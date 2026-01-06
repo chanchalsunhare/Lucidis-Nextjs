@@ -8,6 +8,9 @@ import { db } from "./db";
 import path from "path";
 import { fileURLToPath } from "url";
 
+import dotenv from "dotenv";
+dotenv.config();
+
 import {
   accounts,
   workspaces,
@@ -64,19 +67,19 @@ const __dirname = path.dirname(__filename);
 
 if (!ELEVENLABS_API_KEY) {
   console.warn(
-    "WARNING: ELEVENLABS_API_KEY not configured - voice features will be disabled",
+    "WARNING: ELEVENLABS_API_KEY not configured - voice features will be disabled"
   );
 }
 
 if (!TAVUS_API_KEY) {
   console.warn(
-    "WARNING: TAVUS_API_KEY not configured - avatar features will be disabled",
+    "WARNING: TAVUS_API_KEY not configured - avatar features will be disabled"
   );
 }
 
 if (!OPENAI_API_KEY) {
   console.warn(
-    "WARNING: OPENAI_API_KEY not configured - RAG and AI features will be disabled",
+    "WARNING: OPENAI_API_KEY not configured - RAG and AI features will be disabled"
   );
 }
 
@@ -106,7 +109,7 @@ interface AuthRequest extends Request {
 const authenticateToken = (
   req: AuthRequest,
   res: Response,
-  next: NextFunction,
+  next: NextFunction
 ) => {
   const authHeader = req.headers["authorization"];
   const token = authHeader && authHeader.split(" ")[1];
@@ -126,7 +129,7 @@ const authenticateToken = (
 
 async function verifyWorkspaceAccess(
   userId: string,
-  workspaceId: string,
+  workspaceId: string
 ): Promise<boolean> {
   const membership = await db
     .select()
@@ -134,8 +137,8 @@ async function verifyWorkspaceAccess(
     .where(
       and(
         eq(userWorkspaces.userId, userId),
-        eq(userWorkspaces.workspaceId, workspaceId),
-      ),
+        eq(userWorkspaces.workspaceId, workspaceId)
+      )
     )
     .limit(1);
   return membership.length > 0;
@@ -152,7 +155,7 @@ async function getUserWorkspaceIds(userId: string): Promise<string[]> {
 const requireWorkspaceAccess = async (
   req: AuthRequest,
   res: Response,
-  next: NextFunction,
+  next: NextFunction
 ) => {
   const { workspaceId } = req.params;
   if (!workspaceId) {
@@ -228,7 +231,7 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
         accountId: account.id,
       },
       JWT_SECRET,
-      { expiresIn: "7d" },
+      { expiresIn: "7d" }
     );
 
     res.status(201).json({
@@ -299,7 +302,7 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
 
         // Remove used backup code
         const updatedBackupCodes = backupCodes.filter(
-          (_, i) => i !== backupIndex,
+          (_, i) => i !== backupIndex
         );
         await db
           .update(users)
@@ -339,7 +342,7 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
         accountId: user.accountId,
       },
       JWT_SECRET,
-      { expiresIn: "7d" },
+      { expiresIn: "7d" }
     );
 
     res.json({
@@ -405,7 +408,7 @@ app.get(
       console.error("Auth check error:", error);
       res.status(500).json({ error: "Auth check failed" });
     }
-  },
+  }
 );
 
 app.post(
@@ -438,7 +441,7 @@ app.post(
 
       const validPassword = await bcrypt.compare(
         currentPassword,
-        user.passwordHash,
+        user.passwordHash
       );
       if (!validPassword) {
         return res.status(401).json({ error: "Current password is incorrect" });
@@ -456,7 +459,7 @@ app.post(
       console.error("Change password error:", error);
       res.status(500).json({ error: "Failed to change password" });
     }
-  },
+  }
 );
 
 app.post("/api/auth/forgot-password", async (req: Request, res: Response) => {
@@ -492,7 +495,7 @@ app.post("/api/auth/forgot-password", async (req: Request, res: Response) => {
     });
 
     console.log(
-      `Password reset requested for ${email}. Token: ${token} (In production, this would be sent via email)`,
+      `Password reset requested for ${email}. Token: ${token} (In production, this would be sent via email)`
     );
   } catch (error) {
     console.error("Forgot password error:", error);
@@ -585,7 +588,7 @@ app.get(
       console.error("Verify reset token error:", error);
       res.status(500).json({ valid: false, error: "Failed to verify token" });
     }
-  },
+  }
 );
 
 // Two-Factor Authentication endpoints
@@ -611,7 +614,7 @@ app.get(
       console.error("2FA status error:", error);
       res.status(500).json({ error: "Failed to get 2FA status" });
     }
-  },
+  }
 );
 
 app.post(
@@ -662,7 +665,7 @@ app.post(
         .status(500)
         .json({ error: "Failed to setup two-factor authentication" });
     }
-  },
+  }
 );
 
 app.post(
@@ -738,7 +741,7 @@ app.post(
         .status(500)
         .json({ error: "Failed to verify two-factor authentication" });
     }
-  },
+  }
 );
 
 app.post(
@@ -811,7 +814,7 @@ app.post(
         .status(500)
         .json({ error: "Failed to disable two-factor authentication" });
     }
-  },
+  }
 );
 
 app.get(
@@ -846,7 +849,7 @@ app.get(
       console.error("Get backup codes error:", error);
       res.status(500).json({ error: "Failed to get backup codes" });
     }
-  },
+  }
 );
 
 app.post(
@@ -901,7 +904,7 @@ app.post(
       console.error("Regenerate backup codes error:", error);
       res.status(500).json({ error: "Failed to regenerate backup codes" });
     }
-  },
+  }
 );
 
 app.get(
@@ -924,13 +927,13 @@ app.get(
             dailyDigest: true,
             smsUrgent: false,
           },
-        },
+        }
       );
     } catch (error) {
       console.error("Get user settings error:", error);
       res.status(500).json({ error: "Failed to fetch settings" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -1016,7 +1019,7 @@ app.patch(
       console.error("Update user settings error:", error);
       res.status(500).json({ error: "Failed to update settings" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1036,7 +1039,7 @@ app.get(
       console.error("Get contacts error:", error);
       res.status(500).json({ error: "Failed to fetch contacts" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1061,7 +1064,7 @@ app.post(
       console.error("Create contact error:", error);
       res.status(500).json({ error: "Failed to create contact" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -1083,7 +1086,7 @@ app.patch(
 
       const hasAccess = await verifyWorkspaceAccess(
         req.user!.id,
-        existingContact.workspaceId,
+        existingContact.workspaceId
       );
       if (!hasAccess) {
         return res.status(403).json({ error: "Access denied" });
@@ -1105,7 +1108,7 @@ app.patch(
 
       io.to(`workspace:${existingContact.workspaceId}`).emit(
         "contact_updated",
-        contact,
+        contact
       );
 
       res.json(contact);
@@ -1113,7 +1116,7 @@ app.patch(
       console.error("Update contact error:", error);
       res.status(500).json({ error: "Failed to update contact" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -1134,7 +1137,7 @@ app.delete(
 
       const hasAccess = await verifyWorkspaceAccess(
         req.user!.id,
-        existingContact.workspaceId,
+        existingContact.workspaceId
       );
       if (!hasAccess) {
         return res.status(403).json({ error: "Access denied" });
@@ -1144,7 +1147,7 @@ app.delete(
 
       io.to(`workspace:${existingContact.workspaceId}`).emit(
         "contact_deleted",
-        { id: contactId },
+        { id: contactId }
       );
 
       res.json({ success: true });
@@ -1152,7 +1155,7 @@ app.delete(
       console.error("Delete contact error:", error);
       res.status(500).json({ error: "Failed to delete contact" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1178,7 +1181,7 @@ app.get(
         (c) =>
           c.name?.toLowerCase().includes(searchTerm) ||
           c.email?.toLowerCase().includes(searchTerm) ||
-          c.phone?.includes(searchTerm),
+          c.phone?.includes(searchTerm)
       );
 
       res.json(filtered);
@@ -1186,7 +1189,7 @@ app.get(
       console.error("Search contacts error:", error);
       res.status(500).json({ error: "Failed to search contacts" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1218,7 +1221,7 @@ app.get(
       console.error("Get conversations error:", error);
       res.status(500).json({ error: "Failed to fetch conversations" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1243,7 +1246,7 @@ app.post(
 
       io.to(`workspace:${workspaceId}`).emit(
         "conversation_created",
-        conversation,
+        conversation
       );
 
       res.status(201).json(conversation);
@@ -1251,7 +1254,7 @@ app.post(
       console.error("Create conversation error:", error);
       res.status(500).json({ error: "Failed to create conversation" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -1273,7 +1276,7 @@ app.patch(
 
       const hasAccess = await verifyWorkspaceAccess(
         req.user!.id,
-        conv.workspaceId,
+        conv.workspaceId
       );
       if (!hasAccess) {
         return res.status(403).json({ error: "Access denied" });
@@ -1293,7 +1296,7 @@ app.patch(
 
       io.to(`workspace:${conv.workspaceId}`).emit(
         "conversation_updated",
-        updated,
+        updated
       );
 
       res.json(updated);
@@ -1301,7 +1304,7 @@ app.patch(
       console.error("Update conversation error:", error);
       res.status(500).json({ error: "Failed to update conversation" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1322,7 +1325,7 @@ app.get(
 
       const hasAccess = await verifyWorkspaceAccess(
         req.user!.id,
-        conv.workspaceId,
+        conv.workspaceId
       );
       if (!hasAccess) {
         return res.status(403).json({ error: "Access denied" });
@@ -1338,7 +1341,7 @@ app.get(
       console.error("Get messages error:", error);
       res.status(500).json({ error: "Failed to fetch messages" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1360,7 +1363,7 @@ app.post(
 
       const hasAccess = await verifyWorkspaceAccess(
         req.user!.id,
-        conv.workspaceId,
+        conv.workspaceId
       );
       if (!hasAccess) {
         return res.status(403).json({ error: "Access denied" });
@@ -1393,7 +1396,7 @@ app.post(
             messageId: message.id,
           })
           .catch((err) =>
-            console.error("Message workflow trigger error:", err),
+            console.error("Message workflow trigger error:", err)
           );
       }
 
@@ -1402,7 +1405,7 @@ app.post(
       console.error("Send message error:", error);
       res.status(500).json({ error: "Failed to send message" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1422,7 +1425,7 @@ app.get(
       console.error("Get tasks error:", error);
       res.status(500).json({ error: "Failed to fetch tasks" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1444,7 +1447,7 @@ app.post(
       console.error("Create task error:", error);
       res.status(500).json({ error: "Failed to create task" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -1465,7 +1468,7 @@ app.patch(
 
       const hasAccess = await verifyWorkspaceAccess(
         req.user!.id,
-        existingTask.workspaceId,
+        existingTask.workspaceId
       );
       if (!hasAccess) {
         return res.status(403).json({ error: "Access denied" });
@@ -1481,7 +1484,7 @@ app.patch(
       console.error("Update task error:", error);
       res.status(500).json({ error: "Failed to update task" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1501,7 +1504,7 @@ app.get(
       console.error("Get forms error:", error);
       res.status(500).json({ error: "Failed to fetch forms" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1544,7 +1547,7 @@ app.post(
       console.error("Create form error:", error);
       res.status(500).json({ error: "Failed to create form" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1567,7 +1570,7 @@ app.get(
       console.error("Get form error:", error);
       res.status(500).json({ error: "Failed to fetch form" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -1606,7 +1609,7 @@ app.patch(
       console.error("Update form error:", error);
       res.status(500).json({ error: "Failed to update form" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -1633,7 +1636,7 @@ app.delete(
       console.error("Delete form error:", error);
       res.status(500).json({ error: "Failed to delete form" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1662,7 +1665,7 @@ app.get(
       console.error("Get form submissions error:", error);
       res.status(500).json({ error: "Failed to fetch submissions" });
     }
-  },
+  }
 );
 
 app.get("/api/public/forms/:slug", async (req: Request, res: Response) => {
@@ -1727,7 +1730,7 @@ app.post(
           .where(
             contactInfo.email
               ? eq(contacts.email, contactInfo.email)
-              : eq(contacts.phone, contactInfo.phone),
+              : eq(contacts.phone, contactInfo.phone)
           )
           .limit(1);
 
@@ -1781,7 +1784,7 @@ app.post(
       console.error("Submit form error:", error);
       res.status(500).json({ error: "Failed to submit form" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1801,7 +1804,7 @@ app.get(
       console.error("Get workflows error:", error);
       res.status(500).json({ error: "Failed to fetch workflows" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1823,7 +1826,7 @@ app.post(
       console.error("Create workflow error:", error);
       res.status(500).json({ error: "Failed to create workflow" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1839,8 +1842,8 @@ app.get(
         .where(
           and(
             eq(workflows.id, workflowId),
-            eq(workflows.workspaceId, workspaceId),
-          ),
+            eq(workflows.workspaceId, workspaceId)
+          )
         );
       if (!workflow) {
         return res.status(404).json({ error: "Workflow not found" });
@@ -1850,7 +1853,7 @@ app.get(
       console.error("Get workflow error:", error);
       res.status(500).json({ error: "Failed to fetch workflow" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -1866,8 +1869,8 @@ app.patch(
         .where(
           and(
             eq(workflows.id, workflowId),
-            eq(workflows.workspaceId, workspaceId),
-          ),
+            eq(workflows.workspaceId, workspaceId)
+          )
         )
         .returning();
       if (!workflow) {
@@ -1878,7 +1881,7 @@ app.patch(
       console.error("Update workflow error:", error);
       res.status(500).json({ error: "Failed to update workflow" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -1896,15 +1899,15 @@ app.delete(
         .where(
           and(
             eq(workflows.id, workflowId),
-            eq(workflows.workspaceId, workspaceId),
-          ),
+            eq(workflows.workspaceId, workspaceId)
+          )
         );
       res.json({ success: true });
     } catch (error) {
       console.error("Delete workflow error:", error);
       res.status(500).json({ error: "Failed to delete workflow" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1919,14 +1922,14 @@ app.post(
         workflowId,
         "manual",
         triggerData || {},
-        workspaceId,
+        workspaceId
       );
       res.json(result);
     } catch (error) {
       console.error("Trigger workflow error:", error);
       res.status(500).json({ error: "Failed to trigger workflow" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1943,7 +1946,7 @@ app.get(
       console.error("Get workflow runs error:", error);
       res.status(500).json({ error: "Failed to fetch workflow runs" });
     }
-  },
+  }
 );
 
 app.post(
@@ -1960,8 +1963,8 @@ app.post(
         .where(
           and(
             eq(workflows.id, workflowId),
-            eq(workflows.workspaceId, workspaceId),
-          ),
+            eq(workflows.workspaceId, workspaceId)
+          )
         )
         .returning();
       res.json(workflow);
@@ -1969,7 +1972,7 @@ app.post(
       console.error("Toggle workflow error:", error);
       res.status(500).json({ error: "Failed to toggle workflow" });
     }
-  },
+  }
 );
 
 app.get(
@@ -1989,7 +1992,7 @@ app.get(
       console.error("Get knowledge sources error:", error);
       res.status(500).json({ error: "Failed to fetch knowledge sources" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2012,7 +2015,7 @@ app.post(
       console.error("Create knowledge source error:", error);
       res.status(500).json({ error: "Failed to create knowledge source" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2032,7 +2035,7 @@ app.get(
       console.error("Get campaigns error:", error);
       res.status(500).json({ error: "Failed to fetch campaigns" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2086,7 +2089,7 @@ app.post(
       console.error("Create campaign error:", error);
       res.status(500).json({ error: "Failed to create campaign" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2109,7 +2112,7 @@ app.get(
       console.error("Get campaign error:", error);
       res.status(500).json({ error: "Failed to fetch campaign" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -2167,7 +2170,7 @@ app.patch(
       console.error("Update campaign error:", error);
       res.status(500).json({ error: "Failed to update campaign" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -2197,7 +2200,7 @@ app.delete(
       console.error("Delete campaign error:", error);
       res.status(500).json({ error: "Failed to delete campaign" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2258,7 +2261,7 @@ app.post(
         } catch (err) {
           console.error(
             `Failed to record send for contact ${member.contactId}:`,
-            err,
+            err
           );
         }
       }
@@ -2282,7 +2285,7 @@ app.post(
       console.error("Send campaign error:", error);
       res.status(500).json({ error: "Failed to send campaign" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2302,7 +2305,7 @@ app.get(
       console.error("Get lists error:", error);
       res.status(500).json({ error: "Failed to fetch lists" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2332,7 +2335,7 @@ app.post(
       console.error("Create list error:", error);
       res.status(500).json({ error: "Failed to create list" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2358,7 +2361,7 @@ app.get(
       console.error("Get list members error:", error);
       res.status(500).json({ error: "Failed to fetch list members" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2390,7 +2393,7 @@ app.post(
       console.error("Add list members error:", error);
       res.status(500).json({ error: "Failed to add members to list" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -2404,7 +2407,7 @@ app.delete(
       await db
         .delete(contactListMembers)
         .where(
-          sql`${contactListMembers.listId} = ${listId} AND ${contactListMembers.contactId} = ${contactId}`,
+          sql`${contactListMembers.listId} = ${listId} AND ${contactListMembers.contactId} = ${contactId}`
         );
 
       res.json({ message: "Contact removed from list" });
@@ -2412,7 +2415,7 @@ app.delete(
       console.error("Remove list member error:", error);
       res.status(500).json({ error: "Failed to remove member from list" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2429,7 +2432,7 @@ app.get(
       console.error("List voices error:", error);
       res.status(500).json({ error: "Failed to list voices" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2462,7 +2465,7 @@ app.post(
       console.error("TTS error:", error);
       res.status(500).json({ error: "Text-to-speech failed" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2485,7 +2488,7 @@ app.post(
       console.error("STT error:", error);
       res.status(500).json({ error: "Speech-to-text failed" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2505,7 +2508,7 @@ app.get(
       console.error("List replicas error:", error);
       res.status(500).json({ error: "Failed to list avatar replicas" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2525,7 +2528,7 @@ app.get(
       console.error("List personas error:", error);
       res.status(500).json({ error: "Failed to list avatar personas" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2571,7 +2574,7 @@ app.post(
       console.error("Create avatar conversation error:", error);
       res.status(500).json({ error: "Failed to create avatar conversation" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2591,7 +2594,7 @@ app.get(
       console.error("List avatar conversations error:", error);
       res.status(500).json({ error: "Failed to list avatar conversations" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2612,7 +2615,7 @@ app.get(
       console.error("Get avatar conversation error:", error);
       res.status(500).json({ error: "Failed to get avatar conversation" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2633,7 +2636,7 @@ app.post(
       console.error("End avatar conversation error:", error);
       res.status(500).json({ error: "Failed to end avatar conversation" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2649,7 +2652,7 @@ app.get(
       console.error("List knowledge sources error:", error);
       res.status(500).json({ error: "Failed to list knowledge sources" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2684,7 +2687,7 @@ app.post(
       console.error("Ingest knowledge error:", error);
       res.status(500).json({ error: "Failed to ingest knowledge document" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -2701,7 +2704,7 @@ app.delete(
       console.error("Delete knowledge source error:", error);
       res.status(500).json({ error: "Failed to delete knowledge source" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2721,7 +2724,7 @@ app.post(
       console.error("Reindex knowledge source error:", error);
       res.status(500).json({ error: "Failed to reindex knowledge source" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2743,14 +2746,14 @@ app.post(
       const results = await ragService.searchKnowledge(
         workspaceId,
         query,
-        topK || 5,
+        topK || 5
       );
       res.json(results);
     } catch (error) {
       console.error("Search knowledge error:", error);
       res.status(500).json({ error: "Failed to search knowledge" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2779,7 +2782,7 @@ app.post(
         workspaceId,
         url,
         name,
-        schedule || "none",
+        schedule || "none"
       );
       io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
       res.status(201).json(result);
@@ -2787,7 +2790,7 @@ app.post(
       console.error("Crawl URL error:", error);
       res.status(500).json({ error: "Failed to crawl URL" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -2805,7 +2808,7 @@ app.patch(
         await webScraperService.updateSourceSchedule(
           sourceId,
           workspaceId,
-          crawlSchedule,
+          crawlSchedule
         );
       }
 
@@ -2816,8 +2819,8 @@ app.patch(
           .where(
             and(
               eq(knowledgeSources.id, sourceId),
-              eq(knowledgeSources.workspaceId, workspaceId),
-            ),
+              eq(knowledgeSources.workspaceId, workspaceId)
+            )
           );
       }
 
@@ -2827,7 +2830,7 @@ app.patch(
       console.error("Update knowledge source error:", error);
       res.status(500).json({ error: "Failed to update knowledge source" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2842,7 +2845,7 @@ app.post(
       const { workspaceId, sourceId } = req.params;
       const result = await webScraperService.recrawlSource(
         sourceId,
-        workspaceId,
+        workspaceId
       );
       io.to(`workspace:${workspaceId}`).emit("knowledge:updated");
       res.json(result);
@@ -2852,7 +2855,7 @@ app.post(
         .status(500)
         .json({ error: error.message || "Failed to recrawl source" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2866,14 +2869,14 @@ app.get(
       const jobs = await webScraperService.getCrawlJobs(
         sourceId,
         workspaceId,
-        limit,
+        limit
       );
       res.json(jobs);
     } catch (error) {
       console.error("Get crawl jobs error:", error);
       res.status(500).json({ error: "Failed to get crawl jobs" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2889,8 +2892,8 @@ app.get(
         .where(
           and(
             eq(knowledgeSources.id, sourceId),
-            eq(knowledgeSources.workspaceId, workspaceId),
-          ),
+            eq(knowledgeSources.workspaceId, workspaceId)
+          )
         );
 
       if (!source) {
@@ -2901,7 +2904,7 @@ app.get(
       console.error("Get knowledge source error:", error);
       res.status(500).json({ error: "Failed to get knowledge source" });
     }
-  },
+  }
 );
 
 app.post(
@@ -2923,14 +2926,14 @@ app.post(
       const response = await ragService.generateRAGResponse(
         workspaceId,
         query,
-        conversationId,
+        conversationId
       );
       res.json(response);
     } catch (error) {
       console.error("Generate AI response error:", error);
       res.status(500).json({ error: "Failed to generate AI response" });
     }
-  },
+  }
 );
 
 // ===== AGENT MANAGEMENT ENDPOINTS =====
@@ -2949,7 +2952,7 @@ app.get(
       console.error("List agents error:", error);
       res.status(500).json({ error: "Failed to list agents" });
     }
-  },
+  }
 );
 
 app.get(
@@ -2968,7 +2971,7 @@ app.get(
       console.error("Get agent error:", error);
       res.status(500).json({ error: "Failed to get agent" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3011,7 +3014,7 @@ app.post(
       console.error("Create agent error:", error);
       res.status(500).json({ error: "Failed to create agent" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -3027,7 +3030,7 @@ app.patch(
       console.error("Update agent error:", error);
       res.status(500).json({ error: "Failed to update agent" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -3043,7 +3046,7 @@ app.delete(
       console.error("Delete agent error:", error);
       res.status(500).json({ error: "Failed to delete agent" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3060,7 +3063,7 @@ app.post(
       console.error("Toggle modality error:", error);
       res.status(500).json({ error: "Failed to toggle modality" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3077,7 +3080,7 @@ app.post(
       console.error("Toggle channel error:", error);
       res.status(500).json({ error: "Failed to toggle channel" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3094,7 +3097,7 @@ app.post(
       console.error("Link knowledge error:", error);
       res.status(500).json({ error: "Failed to link knowledge" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -3110,7 +3113,7 @@ app.delete(
       console.error("Unlink knowledge error:", error);
       res.status(500).json({ error: "Failed to unlink knowledge" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3125,14 +3128,14 @@ app.post(
         agentId,
         workflowId,
         triggerType,
-        condition,
+        condition
       );
       res.json({ success: true });
     } catch (error) {
       console.error("Link workflow error:", error);
       res.status(500).json({ error: "Failed to link workflow" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -3148,7 +3151,7 @@ app.delete(
       console.error("Unlink workflow error:", error);
       res.status(500).json({ error: "Failed to unlink workflow" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3161,14 +3164,14 @@ app.post(
       const { agentId } = req.body;
       await agentOrchestrator.assignAgentToConversation(
         conversationId,
-        agentId,
+        agentId
       );
       res.json({ success: true });
     } catch (error) {
       console.error("Assign agent error:", error);
       res.status(500).json({ error: "Failed to assign agent" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3184,7 +3187,7 @@ app.post(
         fromAgentId,
         toAgentId,
         reason,
-        triggeredBy,
+        triggeredBy
       );
       io.to(`workspace:${req.params.workspaceId}`).emit("agent:handoff", {
         conversationId,
@@ -3197,7 +3200,7 @@ app.post(
       console.error("Handoff error:", error);
       res.status(500).json({ error: "Failed to handoff conversation" });
     }
-  },
+  }
 );
 
 app.get(
@@ -3211,7 +3214,7 @@ app.get(
       console.error("Get provider status error:", error);
       res.status(500).json({ error: "Failed to get provider status" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -3227,7 +3230,7 @@ app.patch(
       console.error("Update voice config error:", error);
       res.status(500).json({ error: "Failed to update voice configuration" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -3240,14 +3243,14 @@ app.patch(
       await agentOrchestrator.updateAvatarConfig(
         agentId,
         workspaceId,
-        req.body,
+        req.body
       );
       res.json({ success: true });
     } catch (error) {
       console.error("Update avatar config error:", error);
       res.status(500).json({ error: "Failed to update avatar configuration" });
     }
-  },
+  }
 );
 
 app.patch(
@@ -3263,7 +3266,7 @@ app.patch(
       console.error("Update channel config error:", error);
       res.status(500).json({ error: "Failed to update channel configuration" });
     }
-  },
+  }
 );
 
 app.get(
@@ -3280,7 +3283,7 @@ app.get(
       console.error("Get defaults error:", error);
       res.status(500).json({ error: "Failed to get default configurations" });
     }
-  },
+  }
 );
 
 app.get(
@@ -3296,7 +3299,7 @@ app.get(
       console.error("Get global knowledge error:", error);
       res.status(500).json({ error: "Failed to get global knowledge" });
     }
-  },
+  }
 );
 
 app.post(
@@ -3309,14 +3312,14 @@ app.post(
       const { knowledgeSourceId } = req.body;
       await agentOrchestrator.setGlobalKnowledge(
         workspaceId,
-        knowledgeSourceId,
+        knowledgeSourceId
       );
       res.json({ success: true });
     } catch (error) {
       console.error("Set global knowledge error:", error);
       res.status(500).json({ error: "Failed to set global knowledge" });
     }
-  },
+  }
 );
 
 app.delete(
@@ -3328,14 +3331,14 @@ app.delete(
       const { workspaceId, knowledgeSourceId } = req.params;
       await agentOrchestrator.removeGlobalKnowledge(
         workspaceId,
-        knowledgeSourceId,
+        knowledgeSourceId
       );
       res.json({ success: true });
     } catch (error) {
       console.error("Remove global knowledge error:", error);
       res.status(500).json({ error: "Failed to remove global knowledge" });
     }
-  },
+  }
 );
 
 // ============================================
@@ -3345,7 +3348,7 @@ app.delete(
 // Helper to check account admin role
 async function isAccountAdmin(
   userId: string,
-  accountId: string,
+  accountId: string
 ): Promise<boolean> {
   const [user] = await db
     .select()
@@ -3362,7 +3365,7 @@ async function isAccountAdmin(
 // Helper to check workspace admin role
 async function isWorkspaceAdmin(
   userId: string,
-  workspaceId: string,
+  workspaceId: string
 ): Promise<boolean> {
   const [membership] = await db
     .select()
@@ -3370,8 +3373,8 @@ async function isWorkspaceAdmin(
     .where(
       and(
         eq(userWorkspaces.userId, userId),
-        eq(userWorkspaces.workspaceId, workspaceId),
-      ),
+        eq(userWorkspaces.workspaceId, workspaceId)
+      )
     )
     .limit(1);
   return (
@@ -3390,7 +3393,7 @@ async function logActivity(
     entityId?: string;
     metadata?: any;
     ipAddress?: string;
-  },
+  }
 ) {
   try {
     await db.insert(activityLog).values({
@@ -3439,7 +3442,7 @@ app.get(
       console.error("Get account error:", error);
       res.status(500).json({ error: "Failed to get account" });
     }
-  },
+  }
 );
 
 // Update account settings
@@ -3490,7 +3493,7 @@ app.patch(
       console.error("Update account error:", error);
       res.status(500).json({ error: "Failed to update account" });
     }
-  },
+  }
 );
 
 // Get all workspaces in account
@@ -3519,7 +3522,7 @@ app.get(
       console.error("Get account workspaces error:", error);
       res.status(500).json({ error: "Failed to get workspaces" });
     }
-  },
+  }
 );
 
 // Create workspace in account
@@ -3580,7 +3583,7 @@ app.post(
       console.error("Create workspace error:", error);
       res.status(500).json({ error: "Failed to create workspace" });
     }
-  },
+  }
 );
 
 // Get all users in account
@@ -3619,7 +3622,7 @@ app.get(
       console.error("Get account users error:", error);
       res.status(500).json({ error: "Failed to get users" });
     }
-  },
+  }
 );
 
 // Update user role in account
@@ -3679,7 +3682,7 @@ app.patch(
       console.error("Update user error:", error);
       res.status(500).json({ error: "Failed to update user" });
     }
-  },
+  }
 );
 
 // Get user's organizational memberships (workspaces, departments, teams)
@@ -3736,7 +3739,7 @@ app.get(
         .from(userDepartments)
         .innerJoin(
           departments,
-          eq(userDepartments.departmentId, departments.id),
+          eq(userDepartments.departmentId, departments.id)
         )
         .where(eq(userDepartments.userId, userId));
 
@@ -3764,7 +3767,7 @@ app.get(
       console.error("Get user memberships error:", error);
       res.status(500).json({ error: "Failed to get user memberships" });
     }
-  },
+  }
 );
 
 // --- Workspace Management ---
@@ -3795,7 +3798,7 @@ app.get(
       console.error("Get workspaces error:", error);
       res.status(500).json({ error: "Failed to get workspaces" });
     }
-  },
+  }
 );
 
 // Create workspace
@@ -3860,7 +3863,7 @@ app.post(
       console.error("Create workspace error:", error);
       res.status(500).json({ error: "Failed to create workspace" });
     }
-  },
+  }
 );
 
 // Update workspace
@@ -3899,7 +3902,7 @@ app.patch(
       console.error("Update workspace error:", error);
       res.status(500).json({ error: "Failed to update workspace" });
     }
-  },
+  }
 );
 
 // Get workspace members
@@ -3933,7 +3936,7 @@ app.get(
       console.error("Get workspace members error:", error);
       res.status(500).json({ error: "Failed to get members" });
     }
-  },
+  }
 );
 
 // Add member to workspace
@@ -3970,7 +3973,7 @@ app.post(
       console.error("Add workspace member error:", error);
       res.status(500).json({ error: "Failed to add member" });
     }
-  },
+  }
 );
 
 // Update member role in workspace
@@ -3996,8 +3999,8 @@ app.patch(
         .where(
           and(
             eq(userWorkspaces.userId, userId),
-            eq(userWorkspaces.workspaceId, workspaceId),
-          ),
+            eq(userWorkspaces.workspaceId, workspaceId)
+          )
         );
 
       res.json({ success: true });
@@ -4005,7 +4008,7 @@ app.patch(
       console.error("Update workspace member error:", error);
       res.status(500).json({ error: "Failed to update member" });
     }
-  },
+  }
 );
 
 // Remove member from workspace
@@ -4029,8 +4032,8 @@ app.delete(
         .where(
           and(
             eq(userWorkspaces.userId, userId),
-            eq(userWorkspaces.workspaceId, workspaceId),
-          ),
+            eq(userWorkspaces.workspaceId, workspaceId)
+          )
         );
 
       res.json({ success: true });
@@ -4038,7 +4041,7 @@ app.delete(
       console.error("Remove workspace member error:", error);
       res.status(500).json({ error: "Failed to remove member" });
     }
-  },
+  }
 );
 
 // --- Department Management ---
@@ -4063,7 +4066,7 @@ app.get(
       console.error("Get departments error:", error);
       res.status(500).json({ error: "Failed to get departments" });
     }
-  },
+  }
 );
 
 // Create department
@@ -4104,7 +4107,7 @@ app.post(
       console.error("Create department error:", error);
       res.status(500).json({ error: "Failed to create department" });
     }
-  },
+  }
 );
 
 // Update department
@@ -4138,8 +4141,8 @@ app.patch(
         .where(
           and(
             eq(departments.id, departmentId),
-            eq(departments.workspaceId, workspaceId),
-          ),
+            eq(departments.workspaceId, workspaceId)
+          )
         )
         .returning();
 
@@ -4148,7 +4151,7 @@ app.patch(
       console.error("Update department error:", error);
       res.status(500).json({ error: "Failed to update department" });
     }
-  },
+  }
 );
 
 // Delete department
@@ -4172,8 +4175,8 @@ app.delete(
         .where(
           and(
             eq(departments.id, departmentId),
-            eq(departments.workspaceId, workspaceId),
-          ),
+            eq(departments.workspaceId, workspaceId)
+          )
         );
 
       res.json({ success: true });
@@ -4181,7 +4184,7 @@ app.delete(
       console.error("Delete department error:", error);
       res.status(500).json({ error: "Failed to delete department" });
     }
-  },
+  }
 );
 
 // Get department members
@@ -4214,7 +4217,7 @@ app.get(
       console.error("Get department members error:", error);
       res.status(500).json({ error: "Failed to get members" });
     }
-  },
+  }
 );
 
 // Add member to department
@@ -4251,7 +4254,7 @@ app.post(
       console.error("Add department member error:", error);
       res.status(500).json({ error: "Failed to add member" });
     }
-  },
+  }
 );
 
 // Remove member from department
@@ -4275,8 +4278,8 @@ app.delete(
         .where(
           and(
             eq(userDepartments.userId, userId),
-            eq(userDepartments.departmentId, departmentId),
-          ),
+            eq(userDepartments.departmentId, departmentId)
+          )
         );
 
       res.json({ success: true });
@@ -4284,7 +4287,7 @@ app.delete(
       console.error("Remove department member error:", error);
       res.status(500).json({ error: "Failed to remove member" });
     }
-  },
+  }
 );
 
 // --- Team Management ---
@@ -4309,7 +4312,7 @@ app.get(
       console.error("Get teams error:", error);
       res.status(500).json({ error: "Failed to get teams" });
     }
-  },
+  }
 );
 
 // Create team
@@ -4350,7 +4353,7 @@ app.post(
       console.error("Create team error:", error);
       res.status(500).json({ error: "Failed to create team" });
     }
-  },
+  }
 );
 
 // Update team
@@ -4389,7 +4392,7 @@ app.patch(
       console.error("Update team error:", error);
       res.status(500).json({ error: "Failed to update team" });
     }
-  },
+  }
 );
 
 // Delete team
@@ -4415,7 +4418,7 @@ app.delete(
       console.error("Delete team error:", error);
       res.status(500).json({ error: "Failed to delete team" });
     }
-  },
+  }
 );
 
 // Get team members
@@ -4448,7 +4451,7 @@ app.get(
       console.error("Get team members error:", error);
       res.status(500).json({ error: "Failed to get members" });
     }
-  },
+  }
 );
 
 // Add member to team
@@ -4485,7 +4488,7 @@ app.post(
       console.error("Add team member error:", error);
       res.status(500).json({ error: "Failed to add member" });
     }
-  },
+  }
 );
 
 // Remove member from team
@@ -4513,7 +4516,7 @@ app.delete(
       console.error("Remove team member error:", error);
       res.status(500).json({ error: "Failed to remove member" });
     }
-  },
+  }
 );
 
 // --- Invitation Management ---
@@ -4539,8 +4542,8 @@ app.get(
         .where(
           and(
             eq(invitations.accountId, user.accountId),
-            eq(invitations.status, "pending"),
-          ),
+            eq(invitations.status, "pending")
+          )
         )
         .orderBy(desc(invitations.createdAt));
 
@@ -4549,7 +4552,7 @@ app.get(
       console.error("Get invitations error:", error);
       res.status(500).json({ error: "Failed to get invitations" });
     }
-  },
+  }
 );
 
 // Create invitation
@@ -4600,8 +4603,8 @@ app.post(
           and(
             eq(invitations.email, email),
             eq(invitations.accountId, user.accountId),
-            eq(invitations.status, "pending"),
-          ),
+            eq(invitations.status, "pending")
+          )
         )
         .limit(1);
 
@@ -4641,7 +4644,7 @@ app.post(
       console.error("Create invitation error:", error);
       res.status(500).json({ error: "Failed to create invitation" });
     }
-  },
+  }
 );
 
 // Revoke invitation
@@ -4674,8 +4677,8 @@ app.delete(
         .where(
           and(
             eq(invitations.id, invitationId),
-            eq(invitations.accountId, user.accountId),
-          ),
+            eq(invitations.accountId, user.accountId)
+          )
         );
 
       res.json({ success: true });
@@ -4683,7 +4686,7 @@ app.delete(
       console.error("Revoke invitation error:", error);
       res.status(500).json({ error: "Failed to revoke invitation" });
     }
-  },
+  }
 );
 
 // Accept invitation (public endpoint - no auth required, token is the auth)
@@ -4814,7 +4817,7 @@ app.post(
           accountId: user.accountId,
         },
         JWT_SECRET!,
-        { expiresIn: "7d" },
+        { expiresIn: "7d" }
       );
 
       res.json({
@@ -4831,7 +4834,7 @@ app.post(
       console.error("Accept invitation error:", error);
       res.status(500).json({ error: "Failed to accept invitation" });
     }
-  },
+  }
 );
 
 // Get invitation details (public endpoint for invitation page)
@@ -4907,7 +4910,7 @@ app.get(
       console.error("Get activity log error:", error);
       res.status(500).json({ error: "Failed to get activity log" });
     }
-  },
+  }
 );
 
 // --- Organization Hierarchy View ---
@@ -5013,17 +5016,17 @@ app.get(
       console.error("Get hierarchy error:", error);
       res.status(500).json({ error: "Failed to get hierarchy" });
     }
-  },
+  }
 );
 
 // SPA fallback - MUST use named wildcard for Express 5
-app.get("/*splat", (req, res) => {
-  // Skip actual API routes
-  if (req.path.startsWith("/api/")) {
-    return res.status(404).json({ error: "API endpoint not found" });
-  }
-  res.sendFile(path.join(distPath, "index.html"));
-});
+// app.get("/", (req, res) => {
+//   // Skip actual API routes
+//   if (req.path.startsWith("/api/")) {
+//     return res.status(404).json({ error: "API endpoint not found" });
+//   }
+//   res.(sendFile(path.join(distPath, "index.html")));
+// });
 
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;

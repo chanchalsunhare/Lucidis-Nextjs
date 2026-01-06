@@ -1,7 +1,16 @@
-import React, { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, User, ArrowRight, AlertCircle, Check, ArrowLeft, Shield } from 'lucide-react';
-import { api } from '../lib/api';
+import React, { useState } from "react";
+import { useAuth } from "../context/AuthContext";
+import {
+  Mail,
+  Lock,
+  User,
+  ArrowRight,
+  AlertCircle,
+  Check,
+  ArrowLeft,
+  Shield,
+} from "lucide-react";
+import { api } from "../lib/api";
 
 export function LoginPage() {
   const { login, register } = useAuth();
@@ -9,20 +18,20 @@ export function LoginPage() {
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [show2FA, setShow2FA] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [twoFactorCode, setTwoFactorCode] = useState('');
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [resetToken, setResetToken] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetToken, setResetToken] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setError("");
     setIsLoading(true);
 
     try {
@@ -35,7 +44,7 @@ export function LoginPage() {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(err instanceof Error ? err.message : "Authentication failed");
     } finally {
       setIsLoading(false);
     }
@@ -43,16 +52,18 @@ export function LoginPage() {
 
   const handle2FASubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setError("");
     setIsLoading(true);
 
     try {
       const result = await login(email, password, twoFactorCode);
       if (!result.success) {
-        setError('Invalid verification code');
+        setError("Invalid verification code");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid verification code');
+      setError(
+        err instanceof Error ? err.message : "Invalid verification code"
+      );
     } finally {
       setIsLoading(false);
     }
@@ -60,15 +71,17 @@ export function LoginPage() {
 
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setSuccess('');
+    setError("");
+    setSuccess("");
     setIsLoading(true);
 
     try {
       const result = await api.forgotPassword(email);
       setSuccess(result.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send reset email');
+      setError(
+        err instanceof Error ? err.message : "Failed to send reset email"
+      );
     } finally {
       setIsLoading(false);
     }
@@ -76,16 +89,16 @@ export function LoginPage() {
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setSuccess('');
+    setError("");
+    setSuccess("");
 
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match');
+      setError("Passwords do not match");
       return;
     }
 
     if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters');
+      setError("Password must be at least 8 characters");
       return;
     }
 
@@ -96,13 +109,13 @@ export function LoginPage() {
       setSuccess(result.message);
       setTimeout(() => {
         setShowResetPassword(false);
-        setResetToken('');
-        setNewPassword('');
-        setConfirmPassword('');
-        setSuccess('');
+        setResetToken("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setSuccess("");
       }, 3000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to reset password');
+      setError(err instanceof Error ? err.message : "Failed to reset password");
     } finally {
       setIsLoading(false);
     }
@@ -114,7 +127,11 @@ export function LoginPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center mb-4">
-              <img src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" alt="Lucidis" className="h-12" />
+              <img
+                src="/attached_assets/Lucidis_Horizontial_Logo.png"
+                alt="Lucidis"
+                className="h-12"
+              />
             </div>
             <h1 className="text-xl text-slate-300">Reset your password</h1>
           </div>
@@ -136,7 +153,9 @@ export function LoginPage() {
 
             <form onSubmit={handleResetPassword} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1.5">Reset Token</label>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                  Reset Token
+                </label>
                 <input
                   type="text"
                   value={resetToken}
@@ -148,7 +167,9 @@ export function LoginPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1.5">New Password</label>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                  New Password
+                </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                   <input
@@ -164,7 +185,9 @@ export function LoginPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1.5">Confirm Password</label>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                  Confirm Password
+                </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                   <input
@@ -186,7 +209,7 @@ export function LoginPage() {
                 {isLoading ? (
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 ) : (
-                  'Reset Password'
+                  "Reset Password"
                 )}
               </button>
             </form>
@@ -195,8 +218,8 @@ export function LoginPage() {
               <button
                 onClick={() => {
                   setShowResetPassword(false);
-                  setError('');
-                  setSuccess('');
+                  setError("");
+                  setSuccess("");
                 }}
                 className="text-sm text-slate-400 hover:text-white transition-colors flex items-center gap-1 mx-auto"
               >
@@ -216,10 +239,18 @@ export function LoginPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center mb-4">
-              <img src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" alt="Lucidis" className="h-12" />
+              <img
+                src="/attached_assets/Lucidis_Horizontial_Logo.png"
+                alt="Lucidis"
+                className="h-12"
+              />
             </div>
-            <h1 className="text-xl text-slate-300">Two-Factor Authentication</h1>
-            <p className="text-sm text-slate-500 mt-2">Enter the code from your authenticator app</p>
+            <h1 className="text-xl text-slate-300">
+              Two-Factor Authentication
+            </h1>
+            <p className="text-sm text-slate-500 mt-2">
+              Enter the code from your authenticator app
+            </p>
           </div>
 
           <div className="bg-slate-800/50 backdrop-blur-sm rounded-xl border border-slate-700 p-8">
@@ -232,20 +263,28 @@ export function LoginPage() {
 
             <form onSubmit={handle2FASubmit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1.5">Verification Code</label>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                  Verification Code
+                </label>
                 <div className="relative">
                   <Shield className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                   <input
                     type="text"
                     value={twoFactorCode}
-                    onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    onChange={(e) =>
+                      setTwoFactorCode(
+                        e.target.value.replace(/\D/g, "").slice(0, 8)
+                      )
+                    }
                     placeholder="Enter 6-digit code or backup code"
                     className="w-full bg-slate-900/50 border border-slate-600 rounded-lg py-2.5 pl-10 pr-4 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-center text-lg tracking-widest"
                     required
                     autoFocus
                   />
                 </div>
-                <p className="text-xs text-slate-500 mt-2">You can also use a backup code</p>
+                <p className="text-xs text-slate-500 mt-2">
+                  You can also use a backup code
+                </p>
               </div>
 
               <button
@@ -268,8 +307,8 @@ export function LoginPage() {
               <button
                 onClick={() => {
                   setShow2FA(false);
-                  setTwoFactorCode('');
-                  setError('');
+                  setTwoFactorCode("");
+                  setError("");
                 }}
                 className="text-sm text-slate-400 hover:text-white transition-colors flex items-center gap-1 mx-auto"
               >
@@ -289,10 +328,16 @@ export function LoginPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center mb-4">
-              <img src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" alt="Lucidis" className="h-12" />
+              <img
+                src="/attached_assets/Lucidis_Horizontial_Logo.png"
+                alt="Lucidis"
+                className="h-12"
+              />
             </div>
             <h1 className="text-xl text-slate-300">Forgot your password?</h1>
-            <p className="text-sm text-slate-500 mt-2">Enter your email and we'll send you a reset link</p>
+            <p className="text-sm text-slate-500 mt-2">
+              Enter your email and we'll send you a reset link
+            </p>
           </div>
 
           <div className="bg-slate-800/50 backdrop-blur-sm rounded-xl border border-slate-700 p-8">
@@ -312,7 +357,9 @@ export function LoginPage() {
 
             <form onSubmit={handleForgotPassword} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-slate-300 mb-1.5">Email Address</label>
+                <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                  Email Address
+                </label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                   <input
@@ -334,7 +381,7 @@ export function LoginPage() {
                 {isLoading ? (
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 ) : (
-                  'Send Reset Link'
+                  "Send Reset Link"
                 )}
               </button>
             </form>
@@ -349,8 +396,8 @@ export function LoginPage() {
               <button
                 onClick={() => {
                   setShowForgotPassword(false);
-                  setError('');
-                  setSuccess('');
+                  setError("");
+                  setSuccess("");
                 }}
                 className="text-sm text-slate-400 hover:text-white transition-colors flex items-center gap-1 mx-auto"
               >
@@ -369,14 +416,14 @@ export function LoginPage() {
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center mb-4">
-            <img 
-              src="/attached_assets/Lucidis Horizontial Logo - Dark BG_1764649039102.png" 
-              alt="Lucidis" 
+            <img
+              src="/attached_assets/Lucidis_Horizontial_Logo.png"
+              alt="Lucidis"
               className="h-12"
             />
           </div>
           <h1 className="text-xl text-slate-300">
-            {isRegister ? 'Create your account' : 'Welcome back'}
+            {isRegister ? "Create your account" : "Welcome back"}
           </h1>
         </div>
 
@@ -463,7 +510,7 @@ export function LoginPage() {
                 <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
                 <>
-                  {isRegister ? 'Create Account' : 'Sign In'}
+                  {isRegister ? "Create Account" : "Sign In"}
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -474,12 +521,12 @@ export function LoginPage() {
             <button
               onClick={() => {
                 setIsRegister(!isRegister);
-                setError('');
+                setError("");
               }}
               className="text-sm text-slate-400 hover:text-white transition-colors"
             >
               {isRegister
-                ? 'Already have an account? Sign in'
+                ? "Already have an account? Sign in"
                 : "Don't have an account? Create one"}
             </button>
           </div>
